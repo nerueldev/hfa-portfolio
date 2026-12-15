@@ -2,6 +2,8 @@
 import { useState } from "react";
 import { FileText, Loader2, Search, SearchX } from "lucide-react";
 import type { SearchResult } from "@/lib/types";
+import { IS_DEMO_MODE } from "@/lib/demo/config";
+import { runDemoSearch } from "@/lib/demo/engine";
 import { Button } from "./ui/Button";
 
 export function SearchBar({ embedded = false }: { embedded?: boolean }) {
@@ -16,6 +18,15 @@ export function SearchBar({ embedded = false }: { embedded?: boolean }) {
     setLoading(true);
     setError(null);
     setHasSearched(false);
+
+    if (IS_DEMO_MODE) {
+      await new Promise((resolve) => window.setTimeout(resolve, 120));
+      setResults(runDemoSearch(query));
+      setLoading(false);
+      setHasSearched(true);
+      return;
+    }
+
     try {
       const response = await fetch(`/api/search?q=${encodeURIComponent(query)}`);
       const data = await response.json() as { results?: SearchResult[]; error?: string };

@@ -6,7 +6,7 @@ Next.js 15 App Router + React 19 + TypeScript + Tailwind CSS + Supabase (`pgvect
 
 Avoid scanning or loading these paths unless the task specifically targets them:
 
-- `node_modules/`, `.next/` — installed packages and Next.js build artifacts
+- `node_modules/`, `.next/`, `out/` — installed packages, Next.js build artifacts, and static demo exports
 - `package-lock.json` — lockfile (~330 KB); check `package.json` instead
 - `docs/screenshots/` — binary PNG screenshots
 - `supabase/migrations/` — only read when modifying DB schema or RPC functions
@@ -26,6 +26,7 @@ Avoid scanning or loading these paths unless the task specifically targets them:
 | **Embeddings & LLM** | `src/lib/ai/gemini.ts`, `src/lib/ai/local_embedding.ts`, `src/lib/ai/groq.ts` | `src/lib/ai/groq.test.ts` |
 | **Shared Types & File Policy** | `src/lib/types.ts`, `src/lib/file-type.ts`, `src/lib/supabase/server.ts` | `src/lib/file-type.test.ts` |
 | **App Shell & Navigation** | `src/app/(dashboard)/layout.tsx`, `src/components/{DashboardShell,Sidebar,Header,MobileNavigation,navigation}.ts*` | — |
+| **Interactive Demo Mode** | `src/lib/demo/config.ts`, `src/lib/demo/fixtures.ts`, `src/lib/demo/engine.ts`, `scripts/build-demo.mjs` | `src/lib/demo/engine.test.ts` |
 | **Health Check** | `src/app/api/health/route.ts` | — |
 
 See `docs/ARCHITECTURE.md` for a concise overview of endpoints and data flow.

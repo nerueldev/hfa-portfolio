@@ -1,6 +1,6 @@
 # Housing FAQ Assistant (HFA)
 
-[![CI](https://github.com/nerueldev/hfa-portfolio/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nerueldev/hfa-portfolio/actions/workflows/ci.yml) ![version](https://img.shields.io/badge/version-v6.0.0--rc.1-blue) ![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen)
+[![CI](https://github.com/nerueldev/hfa-portfolio/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nerueldev/hfa-portfolio/actions/workflows/ci.yml) ![version](https://img.shields.io/badge/version-v6.0.0--rc.2-blue) ![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen)
 
 **주택관리 규약·안내문(PDF, DOCX, HWPX, XLSX, PPTX, TXT)을 색인하고, 근거 문서와 함께 답변하는 RAG 기반 주택관리 도우미입니다.**
 
@@ -80,13 +80,43 @@ flowchart LR
 | 답변 생성 | Groq Chat Completions (모델 폴백 지원) | 낮은 지연 시간으로 근거 기반 한국어 답변 생성, 429 시 후보 모델 순차 폴백 |
 | 스캔 OCR | Google Gemini Vision API (선택) | 텍스트 레이어가 없는 스캔 PDF 업로드 시에만 조건부 호출 |
 
-## 6. 구현 범위와 기술적 한계
+## 6. 인터랙티브 포트폴리오 데모 (API 키·DB 불필요)
 
-- **라이브 데모 미운영:** 포트폴리오 저장소에는 실제 Supabase 프로젝트나 사내 문서·FAQ 샘플을 포함하지 않습니다. 새 DB 연결 시 문서 업로드 후 검색·채팅이 동작합니다.
+외부 API 키, Supabase, 유료 LLM 없이 브라우저에서 바로 채팅·검색·관리자 업로드/재처리/삭제를 체험할 수 있는 **정적 데모 빌드**를 지원합니다.
+
+| 인터랙티브 데모 채팅 | 인터랙티브 데모 관리자 |
+| --- | --- |
+| ![데모 채팅](docs/screenshots/demo-chat.png) | ![데모 관리자](docs/screenshots/demo-admin.png) |
+
+### 정적 데모 빌드 및 GitHub Pages 호스팅
+
+```powershell
+# 루트 경로(로컬 정적 서버 미리보기용)
+npm run build:demo
+
+# GitHub Pages 서브경로 배포용 (예: https://<user>.github.io/hfa-portfolio/)
+$env:NEXT_PUBLIC_BASE_PATH="/hfa-portfolio"; npm run build:demo
+```
+
+`npm run build:demo`는 `scripts/build-demo.mjs`를 통해 정적 export(`out/` + `.nojekyll`)를 생성하며, 실제 서비스의 `src/app/api/*` 라우트는 빌드 종료 후 자동으로 원복됩니다.
+
+### 데모 모드와 실제 서비스의 차이
+
+| 항목 | 데모 모드 (`NEXT_PUBLIC_DEMO_MODE=true`) | 실제 서비스 모드 (기본값) |
+| --- | --- | --- |
+| 데이터 소스 | 브라우저 내 가상 아파트 규약 fixture (`src/lib/demo/`) | Supabase PostgreSQL + `pgvector` + Storage |
+| 답변 생성 | 실제 질문 라우터·키워드 스코어링 기반 결정적 데모 응답 (LLM 미호출) | 로컬 384d 임베딩 + Groq Chat Completions |
+| 문서 업로드 | 브라우저 메모리 내 색인 (`.txt` 업로드 시 즉시 검색 반영, 서버 저장 없음) | 6종 포맷 서버 파싱 + 스캔 PDF Gemini OCR + pgvector 저장 |
+| 관리자 인증 | 체험용 데모 로그인(`demo-admin` 또는 원클릭 버튼) | `ADMIN_API_TOKEN` 상수시간 검증 + `HttpOnly` HMAC 세션 쿠키 |
+| 외부 API 호출 | 없음 (`apiRequests = 0`, Pretendard 웹폰트 CDN만 로드) | Supabase, Groq, 조건부 Gemini OCR |
+
+## 7. 구현 범위와 기술적 한계
+
+- **데모 모드와 실제 서비스 분리:** 정적 데모는 외부 API 없이 체험할 수 있도록 브라우저 내 합성 데이터로 동작하며, 모든 답변과 상단 배너에 실제 LLM 추론이 아님을 명시합니다. 실제 DB 연결 시 문서 업로드 후 RAG 검색·채팅이 동작합니다.
 - **동기식 인제스천:** 문서 업로드/재처리 시 서버 요청 내에서 파싱·임베딩·색인을 완료합니다. 대용량 문서 다건 동시 처리 시에는 별도 작업 큐(Queue/Worker) 분리가 필요합니다.
 - **공개 검색 엔드포인트 특성:** `/api/chat`과 `/api/search`는 비인증 사용자에게 매칭된 문서 발췌문을 반환하므로, 공개 환경에서는 공개 가능한 문서만 색인해야 합니다.
 
-## 7. 로컬 실행 및 설치
+## 8. 로컬 실행 및 설치
 
 Node.js 22 이상이 필요합니다.
 
@@ -120,7 +150,7 @@ npm run dev
 
 > **주의:** 이미 데이터가 있는 DB에 전체 SQL을 재실행하지 마세요. 차원 변경 마이그레이션에 `TRUNCATE`가 포함되어 있습니다.
 
-## 8. 테스트 및 품질 검증
+## 9. 테스트 및 품질 검증
 
 외부 API 키 없이 로컬과 GitHub Actions(`.github/workflows/ci.yml`)에서 전체 검증을 재현할 수 있습니다.
 

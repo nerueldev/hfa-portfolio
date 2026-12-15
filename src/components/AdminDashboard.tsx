@@ -3,6 +3,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { FileText, Search } from "lucide-react";
 import { validateUploadFile } from "@/lib/file-type";
+import { IS_DEMO_MODE } from "@/lib/demo/config";
+import {
+  deleteDemoDocument,
+  getDemoDocuments,
+  getDemoOverview,
+  isDemoAdminAuthenticated,
+  loginDemoAdmin,
+  reprocessDemoDocument,
+  uploadDemoDocument,
+} from "@/lib/demo/engine";
 import type { AdminDocumentItem, AdminOverview } from "@/lib/types";
 import { SearchBar } from "./SearchBar";
 import { AdminLoginCard } from "./admin/AdminLoginCard";
@@ -31,6 +41,17 @@ export function AdminDashboard() {
   const xhrRef = useRef<XMLHttpRequest | null>(null);
 
   const refreshDocuments = useCallback(async (showErrors?: boolean) => {
+    if (IS_DEMO_MODE) {
+      if (!isDemoAdminAuthenticated()) {
+        setAuthenticated(false);
+        return;
+      }
+      setDocuments(getDemoDocuments());
+      setOverview(getDemoOverview());
+      setAuthenticated(true);
+      return;
+    }
+
     const hasExistingAuth = authenticated || Boolean(showErrors);
     setLoading(true);
     try {
@@ -63,14 +84,25 @@ export function AdminDashboard() {
     return () => window.clearInterval(timer);
   }, [authenticated, documents, refreshDocuments]);
 
-  const login = async () => {
+  const login = async (overrideToken?: string) => {
+    const candidate = overrideToken ?? token;
     setLoginError(null);
+    if (IS_DEMO_MODE) {
+      if (!loginDemoAdmin(candidate)) {
+        setLoginError("관리자 인증에 실패했습니다.");
+        return;
+      }
+      setToken("");
+      setAuthenticated(true);
+      await refreshDocuments(true);
+      return;
+    }
     try {
       const response = await fetch("/api/admin/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         credentials: "include",
-        body: JSON.stringify({ token }),
+        body: JSON.stringify({ token: candidate }),
       });
       if (!response.ok) throw new Error("관리자 인증에 실패했습니다.");
       setToken("");
@@ -86,6 +118,26 @@ export function AdminDashboard() {
     setMessage(null);
     setPhase("uploading");
     setPercent(0);
+
+    if (IS_DEMO_MODE) {
+      setPercent(45);
+      await new Promise((resolve) => window.setTimeout(resolve, 140));
+      setPercent(90);
+      const res = await uploadDemoDocument(file);
+      if (!res.ok) {
+        setPhase("idle");
+        setMessage(res.error);
+        return;
+      }
+      setPhase("refreshing");
+      setPercent(100);
+      await refreshDocuments();
+      setFile(null);
+      setPhase("done");
+      setMessage("데모 업로드와 브라우저 내 색인이 완료되었습니다. (실제 서버 저장 없음)");
+      return;
+    }
+
     const form = new FormData();
     form.append("file", file);
     try {
@@ -140,6 +192,15 @@ export function AdminDashboard() {
 
   const documentAction = async (id: string, action: "reprocess" | "delete") => {
     if (action === "delete" && !window.confirm("이 문서와 색인 데이터를 삭제할까요?")) return;
+    if (IS_DEMO_MODE) {
+      const ok = action === "delete" ? deleteDemoDocument(id) : reprocessDemoDocument(id);
+      if (!ok) {
+        setMessage(action === "delete" ? "삭제에 실패했습니다." : "재처리에 실패했습니다.");
+        return;
+      }
+      await refreshDocuments();
+      return;
+    }
     try {
       const response = await fetch(`/api/admin/documents/${id}${action === "reprocess" ? "/reprocess" : ""}`, {
         method: action === "delete" ? "DELETE" : "POST",
@@ -193,7 +254,7 @@ export function AdminDashboard() {
                 token={token}
                 loginError={loginError}
                 onTokenChange={setToken}
-                onSubmit={() => void login()}
+                onSubmit={(overrideToken) => void login(overrideToken)}
               />
             )}
 

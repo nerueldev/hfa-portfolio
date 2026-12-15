@@ -1,5 +1,18 @@
 # Changelog
 
+## 6.0.0-rc.2
+
+### 인터랙티브 포트폴리오 데모
+- 외부 API 키·Supabase·유료 LLM 없이 체험할 수 있는 클라이언트 데모 엔진(`src/lib/demo/config.ts`, `fixtures.ts`, `engine.ts`)을 추가했습니다.
+- `NEXT_PUBLIC_DEMO_MODE=true` 활성화 시 기존 UI(`DashboardShell`, `ChatInterface`, `SearchBar`, `AdminDashboard`)를 그대로 재사용해 AI 상담, 출처 표시, 색인 검색, 관리자 데모 로그인·문서 업로드(`.txt` 실시간 색인)·재처리·삭제를 브라우저에서 체험할 수 있습니다.
+- 데모 모드 상단 배너와 응답 하단 안내 문구로 실제 LLM/DB 추론이 아님을 명확히 구분했습니다.
+- GitHub Pages 정적 호스팅을 위한 `npm run build:demo`(`scripts/build-demo.mjs`, `out/` + `.nojekyll`)를 추가하고 실제 서비스 API 라우트는 변경 없이 보존했습니다.
+
+### 보안 및 검증
+- `zod`를 `^4.6.7`로 업그레이드해 프로덕션 의존성 취약점(`npm audit --omit=dev`)을 **0건**으로 해소했습니다.
+- Git 전체 이력(9개 커밋) 민감정보 스캔 결과 실제 API 키·비밀정보 노출 0건을 확인했습니다.
+- 데모 엔진 단위 테스트 3건을 추가(총 35건 통과)하고, Playwright 브라우저로 정적 데모의 채팅·검색·관리자·모바일 반응형·외부 API 미호출(`apiRequests=0`)을 검증하고 데모 스크린샷(`docs/screenshots/demo-*.png`)을 생성했습니다.
+
 ## 6.0.0-rc.1
 
 ### 보안 및 안정성

@@ -2,6 +2,8 @@
 import { useState, useRef, useEffect, useCallback } from "react";
 import { ArrowUpRight, Loader2, Sparkles, SquarePen } from "lucide-react";
 import type { ChatMessage } from "@/lib/types";
+import { IS_DEMO_MODE } from "@/lib/demo/config";
+import { runDemoChat } from "@/lib/demo/engine";
 import MessageInput from "./MessageInput";
 import { MessageCard } from "./MessageCard";
 
@@ -43,6 +45,24 @@ export function ChatInterface() {
     const user = options?.existingUser ?? { id: crypto.randomUUID(), role: "user" as const, content: message.trim() };
     setMessages((old) => options?.regenerateId ? old.filter((item) => item.id !== options.regenerateId) : [...old, user]);
     setPending(true);
+
+    if (IS_DEMO_MODE) {
+      await new Promise((resolve) => window.setTimeout(resolve, 180));
+      const demo = runDemoChat(user.content);
+      setMessages((old) => [
+        ...old,
+        {
+          id: crypto.randomUUID(),
+          role: "assistant",
+          content: demo.answer,
+          sources: demo.sources,
+          answerMode: demo.answerMode,
+        },
+      ]);
+      setPending(false);
+      return;
+    }
+
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 60000);
     try {
