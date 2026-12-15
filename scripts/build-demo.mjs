@@ -26,6 +26,11 @@ process.on('SIGTERM', () => {
   restoreApi();
   process.exit(143);
 });
+process.on('uncaughtException', (err) => {
+  restoreApi();
+  console.error(err);
+  process.exit(1);
+});
 
 try {
   if (existsSync(backupDir)) {

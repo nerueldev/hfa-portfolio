@@ -1,5 +1,14 @@
 # Changelog
 
+## 6.0.0
+
+`v6.0.0-alpha.1` ~ `v6.0.0-rc.2`의 아키텍처 리팩터링, 보안·의존성 강화, 인터랙티브 정적 데모, GitHub Pages 자동 배포를 포함한 정식 릴리즈입니다.
+
+### 주요 변경
+- **모듈화 및 AI 컨텍스트 최적화:** `AdminDashboard`·`/api/admin`·`/api/chat`·`/api/search`·`ingestion` 책임 분리, 데드 코드/미사용 패키지 제거, 기능별 테스트 코로케이션(35건), 루트 `AGENTS.md` 및 `docs/ARCHITECTURE.md` 추가.
+- **보안 및 의존성:** Gemini OCR `x-goog-api-key` 헤더 전환 및 25초 타임아웃, 관리자 UUID 검증·파일명 정규화·Storage 롤백, FAQ `ILIKE` 이스케이프, `next` `15.5.29` 및 `zod` `^4.6.7` 업그레이드(프로덕션 취약점 0건).
+- **인터랙티브 포트폴리오 데모:** 외부 API/DB 없이 동작하는 클라이언트 데모 모드(`NEXT_PUBLIC_DEMO_MODE=true`), 정적 export(`npm run build:demo`), GitHub Pages 자동 배포 워크플로(`.github/workflows/pages.yml`), README 데모 링크 및 아키텍처 문서 정비.
+
 ## 6.0.0-rc.2
 
 ### 인터랙티브 포트폴리오 데모

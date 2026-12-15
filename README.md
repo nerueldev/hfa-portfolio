@@ -1,8 +1,10 @@
 # Housing FAQ Assistant (HFA)
 
-[![CI](https://github.com/nerueldev/hfa-portfolio/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nerueldev/hfa-portfolio/actions/workflows/ci.yml) ![version](https://img.shields.io/badge/version-v6.0.0--rc.2-blue) ![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen)
+[![CI](https://github.com/nerueldev/hfa-portfolio/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nerueldev/hfa-portfolio/actions/workflows/ci.yml) ![version](https://img.shields.io/badge/version-v6.0.0-blue) ![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen) [![Demo](https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-10b981)](https://nerueldev.github.io/hfa-portfolio/)
 
 **주택관리 규약·안내문(PDF, DOCX, HWPX, XLSX, PPTX, TXT)을 색인하고, 근거 문서와 함께 답변하는 RAG 기반 주택관리 도우미입니다.**
+
+> **인터랙티브 포트폴리오 데모:** https://nerueldev.github.io/hfa-portfolio/ (외부 API 키·DB 없이 브라우저에서 체험 가능)
 
 | 채팅 (RAG + 출처) | 색인 검색 (관리자 탭) |
 | --- | --- |
@@ -82,7 +84,8 @@ flowchart LR
 
 ## 6. 인터랙티브 포트폴리오 데모 (API 키·DB 불필요)
 
-외부 API 키, Supabase, 유료 LLM 없이 브라우저에서 바로 채팅·검색·관리자 업로드/재처리/삭제를 체험할 수 있는 **정적 데모 빌드**를 지원합니다.
+- **공개 데모 URL:** https://nerueldev.github.io/hfa-portfolio/ (GitHub Pages 자동 배포: `.github/workflows/pages.yml`)
+- 외부 API 키, Supabase, 유료 LLM 없이 브라우저에서 바로 채팅·검색·관리자 업로드/재처리/삭제를 체험할 수 있는 **정적 데모 빌드**를 지원합니다.
 
 | 인터랙티브 데모 채팅 | 인터랙티브 데모 관리자 |
 | --- | --- |
