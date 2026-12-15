@@ -3,16 +3,10 @@
  * Accepts ArrayBuffer of a scanned PDF or image and extracts all text.
  */
 
-function getApiKeys(): string[] {
-  const raw = process.env.GEMINI_API_KEY || '';
-  return raw
-    .split(',')
-    .map((k) => k.trim())
-    .filter(Boolean);
-}
+import { getGeminiApiKeys } from '@/lib/ai/gemini';
 
 export async function performPdfOcr(pdfBuffer: ArrayBuffer): Promise<{ text: string; ocrUsed: boolean }> {
-  const apiKeys = getApiKeys();
+  const apiKeys = getGeminiApiKeys();
   if (!apiKeys.length) {
     console.warn('GEMINI_API_KEY not configured. OCR fallback skipped.');
     return { text: '', ocrUsed: false };

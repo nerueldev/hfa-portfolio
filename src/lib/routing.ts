@@ -7,6 +7,10 @@ const EXTERNAL_TERMS = /날씨|환율|뉴스|주가|시세/;
 const GREETING_ONLY = /^(안녕하세요|안녕|반가워|반갑습니다|하이|hi|hello)[.!?~]*$/i;
 const GENERAL_PATTERNS = [/사용법|어떻게 사용|무엇을 할 수/, /\bRAG\b|검색증강|인공지능|AI란/];
 
+export function isGreetingOnly(message: string): boolean {
+  return GREETING_ONLY.test(message.trim());
+}
+
 export function classifyQuestion(message: string): QuestionRoute {
   const value = message.trim();
   // Pure external info requests (weather, stocks, etc.) without any housing context

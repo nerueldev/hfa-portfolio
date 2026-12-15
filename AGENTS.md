@@ -1,0 +1,52 @@
+# AGENTS.md — Housing FAQ Assistant (HFA)
+
+Next.js 15 App Router + React 19 + TypeScript + Tailwind CSS + Supabase (`pgvector`) RAG application for housing management documents. Local 384-dim embeddings (`Xenova/multilingual-e5-small`) run by default; Groq generates grounded answers; Gemini Vision OCR is optional fallback for scanned PDFs.
+
+## Skip / Do Not Read in Normal Tasks
+
+Avoid scanning or loading these paths unless the task specifically targets them:
+
+- `node_modules/`, `.next/` — installed packages and Next.js build artifacts
+- `package-lock.json` — lockfile (~330 KB); check `package.json` instead
+- `docs/screenshots/` — binary PNG screenshots
+- `supabase/migrations/` — only read when modifying DB schema or RPC functions
+- `scripts/screenshots.mjs` — only read when updating Playwright screenshot capture
+
+## Feature Navigation Map (Read Only What You Need)
+
+| Feature / Concern | Primary Entry Points | Unit Tests |
+| --- | --- | --- |
+| **Chat UI** | `src/components/ChatInterface.tsx`, `src/components/MessageCard.tsx`, `src/components/MessageInput.tsx` | — |
+| **Chat API & RAG** | `src/app/api/chat/route.ts`, `src/lib/server/rag.ts`, `src/lib/routing.ts`, `src/lib/retrieval.ts` | `src/lib/routing.test.ts`, `src/lib/retrieval.test.ts`, `src/lib/server/rag.test.ts` |
+| **Semantic Search** | `src/app/api/search/route.ts`, `src/lib/server/rag.ts`, `src/components/SearchBar.tsx` | `src/lib/retrieval.test.ts`, `src/lib/server/rag.test.ts` |
+| **Admin Auth & Session** | `src/app/api/admin/login/route.ts`, `src/lib/server/admin-session.ts`, `src/lib/server/admin-documents.ts` (`isAuthorizedAdminRequest`) | `src/lib/server/admin-session.test.ts` |
+| **Admin API (Upload / CRUD)** | `src/app/api/admin/[...path]/route.ts`, `src/lib/server/admin-documents.ts`, `src/lib/file-type.ts` | `src/lib/file-type.test.ts` |
+| **Admin UI** | `src/components/AdminDashboard.tsx`, `src/components/admin/{AdminLoginCard,DocumentUploadPanel,DocumentListSection}.tsx` | — |
+| **Document Ingestion & Parsers** | `src/lib/server/ingestion.ts`, `src/lib/ingestion/parse.ts`, `src/lib/ingestion/{pdf,docx,hwpx,xlsx,pptx,txt,xml,ocr}.ts`, `src/lib/chunking_ext.ts` | `src/lib/ingestion/parsers.test.ts`, `src/lib/chunking_ext.test.ts` |
+| **Embeddings & LLM** | `src/lib/ai/gemini.ts`, `src/lib/ai/local_embedding.ts`, `src/lib/ai/groq.ts` | `src/lib/ai/groq.test.ts` |
+| **Shared Types & File Policy** | `src/lib/types.ts`, `src/lib/file-type.ts`, `src/lib/supabase/server.ts` | `src/lib/file-type.test.ts` |
+| **App Shell & Navigation** | `src/app/(dashboard)/layout.tsx`, `src/components/{DashboardShell,Sidebar,Header,MobileNavigation,navigation}.ts*` | — |
+| **Health Check** | `src/app/api/health/route.ts` | — |
+
+See `docs/ARCHITECTURE.md` for a concise overview of endpoints and data flow.
+
+## Verification Commands
+
+All verification runs offline without live external API keys (matching `.github/workflows/ci.yml`):
+
+```bash
+npm run lint
+npm run typecheck
+npm test
+npm run build
+```
+
+For `npm run build` in an environment without `.env.local`, inject dummy env vars:
+`NEXT_PUBLIC_SUPABASE_URL=http://localhost:54321`, `SUPABASE_SERVICE_ROLE_KEY=dummy`, `GROQ_API_KEY=dummy`, `GEMINI_API_KEY=dummy`, `ADMIN_API_TOKEN=test-admin-token`.
+
+## Invariants & Guardrails
+
+- **API contracts**: Keep `/api/health`, `/api/chat`, `/api/search`, `/api/admin/login`, and `/api/admin/{overview,documents,upload,documents/:id/reprocess,documents/:id}` request/response shapes backwards-compatible.
+- **Security**: Never expose `SUPABASE_SERVICE_ROLE_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY`, or `ADMIN_API_TOKEN` to the client. Admin sessions must stay HttpOnly cookie-only (never returned in JSON bodies) and use constant-time verification.
+- **Upload policy**: Edit `src/lib/file-type.ts` (`ALLOWED_UPLOAD_EXTENSIONS`, `MAX_UPLOAD_BYTES`, `validateUploadFile`) so client and server validation remain synchronized.
+- **Testing**: Colocate `*.test.ts` next to the module under `src/`. `scripts/run-tests.mjs` auto-discovers all `src/**/*.test.ts` files.

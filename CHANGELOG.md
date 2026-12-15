@@ -1,5 +1,19 @@
 # Changelog
 
+## 6.0.0-alpha.1
+
+### 구조 및 리팩터링
+- `AdminDashboard`를 인증(`AdminLoginCard`), 업로드(`DocumentUploadPanel`), 문서 목록(`DocumentListSection`) 컴포넌트로 분리했습니다.
+- `/api/admin/[...path]` 라우트에서 인증·문서 CRUD·상태 검증 로직을 `src/lib/server/admin-documents.ts`로 분리했습니다.
+- `/api/chat`과 `/api/search`의 벡터 검색·FAQ 조회·프롬프트/출처 구성을 타입 안전한 `src/lib/server/rag.ts`로 통합했습니다.
+- `src/lib/server/ingestion.ts`에서 포맷별 문서 파싱 및 스캔 PDF OCR 분기를 `src/lib/ingestion/parse.ts`로 분리했습니다.
+- 클라이언트·서버 업로드 확장자 및 용량(25MB) 검증을 `src/lib/file-type.ts`로 단일화하고, 중복 헬퍼(`isGreetingOnly`, `getGeminiApiKeys`)와 타입을 정리했습니다.
+- 미사용 UI 컴포넌트 4개(`Avatar`, `Badge`, `InputField`, `SectionHeader`), 미사용 함수(`embedDocument`), 미사용 패키지(`clsx`, `tailwind-merge`, `dotenv`)를 제거했습니다.
+
+### 테스트 및 AI 컨텍스트 최적화
+- 단일 `src/lib/routing.test.ts`에 몰려 있던 테스트를 기능별 코로케이션 테스트(`routing`, `retrieval`, `chunking_ext`, `admin-session`, `parsers`, `rag`, `file-type`)로 분리하고 5건의 단위 테스트를 추가했습니다(총 29건).
+- 루트 `AGENTS.md`와 통합 아키텍처 문서 `docs/ARCHITECTURE.md`를 추가하고, `src/analysis/*.md`를 정리했습니다.
+
 ## 5.0.3
 
 ### 화면

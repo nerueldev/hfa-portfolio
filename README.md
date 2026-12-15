@@ -1,6 +1,6 @@
 # Housing FAQ Assistant
 
-[![CI](https://github.com/neruel/hfa-public/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/neruel/hfa-public/actions/workflows/ci.yml) ![version](https://img.shields.io/badge/version-v5.0.3-blue)
+[![CI](https://github.com/nerueldev/hfa-portfolio/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nerueldev/hfa-portfolio/actions/workflows/ci.yml) ![version](https://img.shields.io/badge/version-v6.0.0--alpha.1-blue)
 
 주택 관리 문서를 업로드하고, 문서 내용을 바탕으로 질문에 답하는 RAG 데모입니다.
 

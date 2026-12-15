@@ -34,12 +34,11 @@ export async function generate(
   conf?: GroqConfig,
   timeoutMs = 15000
 ): Promise<string> {
-  const apiKey = conf?.GROQ_API_KEY || process.env.GROQ_API_KEY;
+  const { apiKey, model: primaryModel } = resolveConfig(conf);
   if (!apiKey) {
     throw new Error('GROQ_API_KEY is not configured');
   }
 
-  const primaryModel = conf?.GROQ_CHAT_MODEL || process.env.GROQ_CHAT_MODEL || DEFAULT_MODEL;
   const candidateModels = [
     primaryModel,
     DEFAULT_MODEL,

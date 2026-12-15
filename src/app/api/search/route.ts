@@ -1,8 +1,6 @@
-import { z } from 'zod';
-import { embedQuery } from '@/lib/ai/gemini';
-import { supabaseAdmin } from '@/lib/supabase/server';
 import { NextResponse } from 'next/server';
-import { filterByRelevance, similarityThreshold } from '@/lib/retrieval';
+import { z } from 'zod';
+import { searchVectorChunks, toSearchResults } from '@/lib/server/rag';
 
 const querySchema = z.object({ q: z.string().min(2).max(2000) });
 
@@ -14,32 +12,8 @@ export async function GET(request: Request) {
   }
 
   try {
-    const queryVec = await embedQuery(parsed.data.q);
-
-    const { data: matches, error } = await supabaseAdmin.rpc('vector_search', {
-      query_vec: queryVec,
-      top_k: 20,
-      threshold: similarityThreshold(),
-      category_id: null,
-    });
-
-    if (error) {
-      console.error('Vector search unavailable:', error.message);
-      return NextResponse.json({ error: '검색 서비스를 사용할 수 없습니다.' }, { status: 503 });
-    }
-
-    const results = filterByRelevance<any>(matches ?? []).map((m: any) => ({
-      id: m.id,
-      documentId: m.document_id,
-      documentName: m.document_name,
-      chunkId: m.id,
-      pageNumber: m.page_number,
-      sectionTitle: m.section_title ?? m.document_name,
-      excerpt: m.content,
-      score: m.score ?? null,
-    }));
-
-    return NextResponse.json({ results });
+    const matches = await searchVectorChunks({ query: parsed.data.q, topK: 20 });
+    return NextResponse.json({ results: toSearchResults(matches) });
   } catch (e) {
     console.error('Search request failed:', e instanceof Error ? e.message : e);
     return NextResponse.json({ error: '검색 서비스를 사용할 수 없습니다.' }, { status: 503 });

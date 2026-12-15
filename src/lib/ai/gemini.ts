@@ -10,7 +10,7 @@ export type GeminiConfig = {
 
 const delay = (ms: number) => new Promise((res) => setTimeout(res, ms));
 
-function getApiKeys(conf?: GeminiConfig): string[] {
+export function getGeminiApiKeys(conf?: GeminiConfig): string[] {
   const raw = conf?.GEMINI_API_KEY || process.env.GEMINI_API_KEY || '';
   return raw
     .split(',')
@@ -19,7 +19,7 @@ function getApiKeys(conf?: GeminiConfig): string[] {
 }
 
 function resolveConfig(conf?: GeminiConfig) {
-  const keys = getApiKeys(conf);
+  const keys = getGeminiApiKeys(conf);
   return {
     apiKeys: keys,
     model: conf?.GEMINI_EMBED_MODEL || process.env.GEMINI_EMBED_MODEL || 'gemini-embedding-2',
@@ -37,17 +37,6 @@ export async function embedQuery(text: string, conf?: GeminiConfig, timeoutMs = 
     }
   }
   return embedLocalSingle(text, true);
-}
-
-export async function embedDocument(text: string, conf?: GeminiConfig, timeoutMs = 8000): Promise<number[]> {
-  if (process.env.USE_GEMINI_EMBEDDINGS === 'true') {
-    try {
-      return await embedSingle(text, conf, timeoutMs);
-    } catch {
-      return embedLocalSingle(text, false);
-    }
-  }
-  return embedLocalSingle(text, false);
 }
 
 async function fetchWithRetry(
