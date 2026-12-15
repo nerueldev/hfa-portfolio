@@ -4,6 +4,18 @@ import { processDocumentIngestion } from '@/lib/server/ingestion';
 import { validateUploadFile } from '@/lib/file-type';
 import type { AdminDocumentItem, AdminOverview } from '@/lib/types';
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export function isValidDocumentId(id: string): boolean {
+  return UUID_RE.test(id);
+}
+
+export function sanitizeFilename(name: string): string {
+  const base = name.split(/[/\\]/).pop() ?? '';
+  const cleaned = base.replace(/[\u0000-\u001f\u007f]/g, '').trim();
+  return (cleaned || 'document').slice(0, 255);
+}
+
 export type ServiceResult = {
   status: number;
   body: Record<string, unknown>;
@@ -123,10 +135,11 @@ export async function uploadAdminDocument(file: File | null): Promise<ServiceRes
     return { status: 500, body: { error: `Storage upload failed: ${uploadErr.message}` } };
   }
 
+  const safeFilename = sanitizeFilename(file.name);
   const { error: dbErr } = await supabaseAdmin.from('documents').insert({
     id: docId,
-    filename: file.name,
-    original_filename: file.name,
+    filename: safeFilename,
+    original_filename: safeFilename,
     mime_type: file.type || null,
     file_size: file.size,
     storage_path: storagePath,
@@ -134,6 +147,7 @@ export async function uploadAdminDocument(file: File | null): Promise<ServiceRes
   });
 
   if (dbErr) {
+    await supabaseAdmin.storage.from('documents').remove([storagePath]).catch(() => undefined);
     return { status: 500, body: { error: `DB insert failed: ${dbErr.message}` } };
   }
 
@@ -145,6 +159,10 @@ export async function uploadAdminDocument(file: File | null): Promise<ServiceRes
 }
 
 export async function reprocessAdminDocument(docId: string): Promise<ServiceResult> {
+  if (!isValidDocumentId(docId)) {
+    return { status: 400, body: { error: 'Invalid document ID' } };
+  }
+
   const { error } = await supabaseAdmin
     .from('documents')
     .update({ status: 'UPLOADED', error_message: null })
@@ -159,6 +177,10 @@ export async function reprocessAdminDocument(docId: string): Promise<ServiceResu
 }
 
 export async function deleteAdminDocument(docId: string): Promise<ServiceResult> {
+  if (!isValidDocumentId(docId)) {
+    return { status: 400, body: { error: 'Invalid document ID' } };
+  }
+
   const { data: doc, error: fetchErr } = await supabaseAdmin
     .from('documents')
     .select('storage_path')

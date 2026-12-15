@@ -1,5 +1,18 @@
 # Changelog
 
+## 6.0.0-rc.1
+
+### 보안 및 안정성
+- Gemini Vision OCR(`src/lib/ingestion/ocr.ts`)이 API 키를 URL 쿼리 대신 `x-goog-api-key` 헤더로 전달하고, 25초 타임아웃(`AbortController`)을 적용하도록 개선했습니다.
+- 관리자 API(`src/lib/server/admin-documents.ts`)에 문서 ID UUID 형식 검증(`isValidDocumentId`), 업로드 파일명 경로/제어문자 정규화(`sanitizeFilename`), DB 삽입 실패 시 Storage 롤백 정리를 추가했습니다.
+- FAQ 키워드 검색(`src/lib/server/rag.ts`)에 `ILIKE` 와일드카드(`%`, `_`, `\`) 이스케이프를 적용했습니다.
+- `npm audit fix`(비파괴 범위)로 `next`, `sharp`, `source-map-js`, `cross-spawn` 등의 취약점을 해결했습니다(프로덕션 Critical 1건 → 0건, 전체 18건 → 7건).
+
+### UI/UX 및 문서
+- 파일 업로드 입력 초기화 처리로 동일 파일 재선택 시에도 `onChange`가 안정적으로 동작하도록 개선했습니다.
+- 포트폴리오용 `README.md`를 전면 정비(문제·배경, Mermaid 아키텍처 다이어그램 2종, 보안 구조, 기술 선택 이유, 구현 범위·한계, 재현·검증 절차)하고 CI 배지 저장소 경로를 수정했습니다.
+- OCR 헤더 전달 및 관리자 입력 검증 단위 테스트 3건을 추가했습니다(총 32건).
+
 ## 6.0.0-alpha.1
 
 ### 구조 및 리팩터링

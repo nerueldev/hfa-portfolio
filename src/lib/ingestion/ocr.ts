@@ -5,7 +5,10 @@
 
 import { getGeminiApiKeys } from '@/lib/ai/gemini';
 
-export async function performPdfOcr(pdfBuffer: ArrayBuffer): Promise<{ text: string; ocrUsed: boolean }> {
+export async function performPdfOcr(
+  pdfBuffer: ArrayBuffer,
+  timeoutMs = 25000,
+): Promise<{ text: string; ocrUsed: boolean }> {
   const apiKeys = getGeminiApiKeys();
   if (!apiKeys.length) {
     console.warn('GEMINI_API_KEY not configured. OCR fallback skipped.');
@@ -34,18 +37,26 @@ export async function performPdfOcr(pdfBuffer: ArrayBuffer): Promise<{ text: str
   };
 
   const envOcrModel = process.env.GEMINI_OCR_MODEL;
-  const candidateModels = envOcrModel
-    ? [envOcrModel, 'gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-2.0-flash-lite']
-    : ['gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-2.0-flash-lite'];
+  const candidateModels = (
+    envOcrModel
+      ? [envOcrModel, 'gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-2.0-flash-lite']
+      : ['gemini-2.0-flash', 'gemini-1.5-flash', 'gemini-2.0-flash-lite']
+  ).filter((m, idx, arr) => arr.indexOf(m) === idx);
 
   for (const model of candidateModels) {
     for (const apiKey of apiKeys) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
       try {
-        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${apiKey}`;
+        const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`;
         const resp = await fetch(url, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'x-goog-api-key': apiKey,
+          },
           body: JSON.stringify(payload),
+          signal: controller.signal,
         });
 
         if (!resp.ok) {
@@ -68,7 +79,12 @@ export async function performPdfOcr(pdfBuffer: ArrayBuffer): Promise<{ text: str
           return { text: extractedText.trim(), ocrUsed: true };
         }
       } catch (err) {
-        console.warn(`Gemini Flash OCR request with ${model} failed:`, err);
+        const reason = err instanceof DOMException && err.name === 'AbortError'
+          ? `timed out after ${timeoutMs}ms`
+          : err instanceof Error ? err.message : String(err);
+        console.warn(`Gemini Flash OCR request with ${model} failed:`, reason);
+      } finally {
+        clearTimeout(timer);
       }
     }
   }

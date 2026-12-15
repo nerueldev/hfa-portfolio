@@ -1,134 +1,139 @@
-# Housing FAQ Assistant
+# Housing FAQ Assistant (HFA)
 
-[![CI](https://github.com/nerueldev/hfa-portfolio/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nerueldev/hfa-portfolio/actions/workflows/ci.yml) ![version](https://img.shields.io/badge/version-v6.0.0--alpha.1-blue)
+[![CI](https://github.com/nerueldev/hfa-portfolio/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/nerueldev/hfa-portfolio/actions/workflows/ci.yml) ![version](https://img.shields.io/badge/version-v6.0.0--rc.1-blue) ![Node](https://img.shields.io/badge/node-%3E%3D22-brightgreen)
 
-주택 관리 문서를 업로드하고, 문서 내용을 바탕으로 질문에 답하는 RAG 데모입니다.
+**주택관리 규약·안내문(PDF, DOCX, HWPX, XLSX, PPTX, TXT)을 색인하고, 근거 문서와 함께 답변하는 RAG 기반 주택관리 도우미입니다.**
 
-| 채팅 | 색인 검색 (관리자) |
+| 채팅 (RAG + 출처) | 색인 검색 (관리자 탭) |
 | --- | --- |
 | ![채팅](docs/screenshots/chat.png) | ![색인 검색](docs/screenshots/search.png) |
-| **관리자** | **다크 테마** |
+| **관리자 문서 관리** | **다크 테마** |
 | ![관리자](docs/screenshots/admin.png) | ![다크 테마](docs/screenshots/dark.png) |
 
-<p align="center"><img src="docs/screenshots/mobile.png" alt="모바일" width="260"></p>
+<p align="center"><img src="docs/screenshots/mobile.png" alt="모바일 화면" width="260"></p>
 
-> 스크린샷은 가상 주거 FAQ fixture로 API 응답을 대체해 촬영한 화면입니다. 자세한 내용은 [검증 방식](#검증-방식)을 참고하세요.
+> 스크린샷은 외부 API 키 없이 Playwright `page.route`로 가상 주거 FAQ fixture 응답을 주입해 촬영한 실제 렌더링 화면입니다. 자세한 내용은 [검증 방식](#테스트-및-품질-검증)을 참고하세요.
 
-## 프로젝트 배경
+---
 
-인턴십 기간에 주택관리 실무 문서를 바탕으로 질문에 답하는 사내 RAG 도우미(v4.x)를 개발했습니다. 원본 저장소에는 사내 FAQ와 운영 설정이 포함되어 있어 비공개로 두고, 이 저장소는 실제 데이터·접속 정보를 모두 제거하고 코드를 정리한 **공개용 정리본(v5)**입니다. 그래서 커밋 이력은 정리 이후부터 시작합니다.
+## 1. 해결하는 문제와 개발 배경
 
-## 구성
+- **문제:** 아파트·공동주택 관리 현장에서는 관리비, 주차, 누수, 입주·퇴거 서류 같은 반복 문의가 잦고, 근거 규정이 PDF·HWPX·엑셀·스캔 문서 등 다양한 포맷에 흩어져 있어 담당자와 입주민 모두 탐색 비용이 큽니다.
+- **배경:** 인턴십 기간에 사내 주택관리 실무 문서 기반 RAG 도우미(`v4.x`)를 개발했습니다. 원본 저장소에는 사내 FAQ와 운영 설정이 포함되어 비공개로 유지하고, 실제 데이터와 접속 정보를 모두 제거해 공개 포트폴리오(`v5.x`)로 정리했습니다. `v6.0`에서는 모듈 책임 분리, 보안·입력 검증 강화, 기능별 테스트 코로케이션, AI 코딩 에이전트 컨텍스트 최적화(`AGENTS.md`)까지 마무리했습니다.
 
-- **웹 앱:** Next.js App Router, React, TypeScript, Tailwind CSS
-- **저장 및 검색:** Supabase PostgreSQL과 pgvector
-- **임베딩:** 기본 설정은 `Xenova/multilingual-e5-small` 로컬 실행, 384차원
-- **답변 생성:** Groq Chat Completions
-- **스캔 PDF OCR:** 텍스트 추출에 실패하면 Google Gemini Vision 사용
+## 2. 핵심 기능과 기술적 차별점
 
-```text
-브라우저
-  ├─ /api/chat ── 로컬 임베딩 ── Supabase 벡터 검색 및 FAQ 검색
-  │                              └─ 검색 내용이 있을 때 Groq로 답변 생성
-  ├─ /api/search ─ 로컬 임베딩 ── Supabase 벡터 검색
-  └─ /api/admin ── 인증된 문서 업로드 및 관리
-                                  ├─ Supabase Storage / PostgreSQL
-                                  ├─ 문서 텍스트 추출 및 분할
-                                  └─ 로컬 임베딩
-                                      └─ 스캔 PDF에 한해 Gemini OCR
+- **한국 실무 문서 6종 직접 파싱:** `PDF`, `DOCX`, `HWPX`(한글), `XLSX`, `PPTX`, `TXT`를 외부 유료 파서 없이 서버에서 직접 추출합니다. 텍스트가 없는 스캔 PDF에 한해 Gemini Vision OCR 폴백을 수행합니다.
+- **Parent-Child 청킹 & 하이브리드 검색:** 350자 자식 청크로 정밀 벡터 검색을 수행하고, 답변 생성에는 최대 1,800자 부모 청크 문맥과 `faqs` 키워드 검색 결과를 함께 결합합니다.
+- **로컬 384차원 임베딩 기본 채택:** `Xenova/multilingual-e5-small`을 서버에서 로컬 실행해 임베딩 API 비용과 레이트 리밋 의존을 제거했습니다(필요 시 Gemini 임베딩 전환 가능).
+- **근거 중심(Strict RAG) 응답:** 질문 라우터(`classifyQuestion`)로 실시간 외부 정보(날씨·주가 등)를 차단하고, 유사도 기준과 상대 마진(`filterByRelevance`)을 통과한 근거가 없을 때는 추측 답변 대신 안내 문구를 반환합니다.
+
+## 3. 아키텍처
+
+### RAG 검색 및 답변 파이프라인
+
+```mermaid
+flowchart LR
+    U["브라우저 (/chat, /search)"] --> R["질문 라우터<br/>classifyQuestion"]
+    R -->|실시간 외부 정보| E["거절 응답 (external_required)"]
+    R -->|순수 인사말| G["안내 응답 (general)"]
+    R -->|RAG 대상| P["병렬 검색 (src/lib/server/rag.ts)"]
+    P --> V["로컬 임베딩 (384d)<br/>+ Supabase vector_search RPC"]
+    P --> F["Supabase faqs 키워드 검색"]
+    V --> M["상대 유사도 필터 + 컨텍스트 조합"]
+    F --> M
+    M -->|근거 없음| N["Strict RAG 무근거 안내"]
+    M -->|근거 있음| L["Groq Chat Completions<br/>+ 출처(sources) 반환"]
 ```
 
-첫 임베딩 요청 때 로컬 임베딩 모델을 내려받습니다. 답변 생성에는 Groq API 키가 필요하고, 스캔 PDF OCR을 사용하려면 Gemini API 키가 필요합니다.
+### 문서 인제스천 및 OCR 파이프라인
 
-## 기능
+```mermaid
+flowchart LR
+    A["관리자 업로드<br/>POST /api/admin/upload"] --> B["확장자·용량(25MB) 검증<br/>파일명 정규화"]
+    B --> C["Supabase Storage 저장<br/>+ documents 레코드 생성"]
+    C --> D["포맷별 텍스트 추출<br/>src/lib/ingestion/parse.ts"]
+    D -->|스캔 PDF 텍스트 없음| O["Gemini Vision OCR 폴백<br/>(x-goog-api-key, 25s timeout)"]
+    D --> E["Parent/Child 청킹<br/>src/lib/chunking_ext.ts"]
+    O --> E
+    E --> F["로컬 384d 배치 임베딩"]
+    F --> G["pgvector 색인<br/>parent_chunks & document_chunks"]
+    G --> H["상태 READY 갱신"]
+```
 
-- PDF, DOCX, HWPX, XLSX, PPTX, TXT 문서 업로드 및 색인
-- 문서 검색 결과와 출처를 포함하는 RAG 채팅
-- 관리자 로그인, 문서 상태 확인, 재처리 및 삭제
-- 라이트·다크 테마와 모바일 화면 지원
+상세 엔드포인트와 모듈 맵은 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) 및 [AGENTS.md](AGENTS.md)에 정리되어 있습니다.
 
-기본 FAQ 샘플은 포함하지 않습니다. 채팅은 Supabase의 `faqs` 테이블에 사용자가 입력한 FAQ가 있으면 키워드 검색에 함께 사용합니다. 데모 문서와 FAQ를 등록하지 않은 새 DB에서는 검색할 지식이 없습니다.
+## 4. 관리자 기능과 보안 구조
 
-## 시작하기
+- **인증 및 세션:** `POST /api/admin/login`은 `ADMIN_API_TOKEN`을 SHA-256 해싱 후 `crypto.timingSafeEqual`로 상수 시간 비교하고, HMAC-SHA256 서명 토큰을 `HttpOnly`·`SameSite=Lax` 쿠키로만 발급합니다(응답 본문에 세션 미노출).
+- **접근 제어:** 프로덕션에서 `ADMIN_API_TOKEN`이 미설정된 경우 모든 관리자 API 요청을 거부(`401`)합니다.
+- **업로드 및 입력 방어:** 클라이언트·서버가 동일한 업로드 정책(`src/lib/file-type.ts`)을 공유하며, 경로 탐색 문자 제거(`sanitizeFilename`), 문서 ID UUID 형식 검증(`isValidDocumentId`), FAQ `ILIKE` 와일드카드 이스케이프, DB 삽입 실패 시 Storage 롤백 정리를 적용했습니다.
+- **키 격리:** `SUPABASE_SERVICE_ROLE_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY`, `ADMIN_API_TOKEN`은 서버 환경변수로만 사용하며, Gemini OCR 요청도 URL 쿼리가 아닌 `x-goog-api-key` 헤더로 전달합니다.
+
+## 5. 기술 스택 및 선택 이유
+
+| 영역 | 선택 기술 | 선택 이유 |
+| --- | --- | --- |
+| 웹/API | Next.js 15 App Router, React 19, TypeScript, Tailwind CSS | 프론트엔드와 서버 전용 API 라우트를 단일 타입 안전 코드베이스로 관리 |
+| DB/벡터 | Supabase PostgreSQL + `pgvector` (HNSW) | 문서 메타데이터, FAQ, Storage, 벡터 인덱스를 단일 백엔드로 통합 |
+| 임베딩 | `@huggingface/transformers` (`Xenova/multilingual-e5-small`) | 한국어 지원 384차원 모델을 무료·로컬 실행해 외부 API 의존 최소화 |
+| 답변 생성 | Groq Chat Completions (모델 폴백 지원) | 낮은 지연 시간으로 근거 기반 한국어 답변 생성, 429 시 후보 모델 순차 폴백 |
+| 스캔 OCR | Google Gemini Vision API (선택) | 텍스트 레이어가 없는 스캔 PDF 업로드 시에만 조건부 호출 |
+
+## 6. 구현 범위와 기술적 한계
+
+- **라이브 데모 미운영:** 포트폴리오 저장소에는 실제 Supabase 프로젝트나 사내 문서·FAQ 샘플을 포함하지 않습니다. 새 DB 연결 시 문서 업로드 후 검색·채팅이 동작합니다.
+- **동기식 인제스천:** 문서 업로드/재처리 시 서버 요청 내에서 파싱·임베딩·색인을 완료합니다. 대용량 문서 다건 동시 처리 시에는 별도 작업 큐(Queue/Worker) 분리가 필요합니다.
+- **공개 검색 엔드포인트 특성:** `/api/chat`과 `/api/search`는 비인증 사용자에게 매칭된 문서 발췌문을 반환하므로, 공개 환경에서는 공개 가능한 문서만 색인해야 합니다.
+
+## 7. 로컬 실행 및 설치
 
 Node.js 22 이상이 필요합니다.
 
 ```powershell
-npm install
+npm ci
 Copy-Item .env.example .env.local
-```
-
-`.env.local`에 사용할 키를 입력한 뒤 개발 서버를 실행합니다.
-
-```powershell
+# .env.local에 Supabase, Groq, ADMIN_API_TOKEN 입력
 npm run dev
 ```
 
-필수 연결 정보와 키:
+### 환경변수 (`.env.example` 기준)
 
-| 변수 | 용도 |
-| --- | --- |
-| `NEXT_PUBLIC_SUPABASE_URL` | Supabase 프로젝트 URL |
-| `SUPABASE_SERVICE_ROLE_KEY` | 서버 전용 DB 및 Storage 접근 키 |
-| `GROQ_API_KEY` | 답변 생성 |
-| `ADMIN_API_TOKEN` | 관리자 인증 |
+| 변수 | 필수 | 용도 |
+| --- | :---: | --- |
+| `NEXT_PUBLIC_SUPABASE_URL` | 필수 | Supabase 프로젝트 URL |
+| `SUPABASE_SERVICE_ROLE_KEY` | 필수 | 서버 전용 DB·Storage 접근 키 |
+| `GROQ_API_KEY` | 필수 | Groq 답변 생성 |
+| `ADMIN_API_TOKEN` | 필수 | 관리자 로그인 토큰 |
+| `GROQ_CHAT_MODEL` | 선택 | 기본 모델 오버라이드 |
+| `GEMINI_API_KEY` / `GEMINI_OCR_MODEL` | 선택 | 스캔 PDF OCR 폴백 |
+| `RAG_SIMILARITY_THRESHOLD` | 선택 | 벡터 검색 유사도 하한 (기본 `0.8`) |
 
-선택 변수:
+### Supabase 마이그레이션
 
-| 변수 | 용도 |
-| --- | --- |
-| `GROQ_CHAT_MODEL` | Groq 모델 지정 |
-| `GEMINI_API_KEY` | 스캔 PDF OCR |
-| `GEMINI_OCR_MODEL` | OCR 모델 지정 |
-| `RAG_SIMILARITY_THRESHOLD` | 벡터 검색 유사도 기준 |
+새 Supabase 프로젝트에 `supabase/migrations/`의 SQL을 파일명 순서대로 1회 적용합니다.
 
-`SUPABASE_SERVICE_ROLE_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY`, `ADMIN_API_TOKEN`은 서버 환경변수로만 설정해야 합니다. 브라우저에 노출되는 `NEXT_PUBLIC_` 접두사를 붙이지 마세요. 프로덕션 관리자 API는 `ADMIN_API_TOKEN`이 설정되지 않으면 접근이 거부됩니다.
+1. `20240901000000_create_tables.sql` — 기본 테이블·트리거·초기 인덱스
+2. `20240901000100_create_rpc_functions.sql` — 벡터 검색 및 청크 관리 RPC
+3. `20240901000200_migrate_to_gemini_embedding.sql` — 임베딩 차원 변경 이력
+4. `20240902000000_improve_vector_search.sql` — 최종 384차원 벡터 및 HNSW 인덱스
 
-## Supabase 설정
+> **주의:** 이미 데이터가 있는 DB에 전체 SQL을 재실행하지 마세요. 차원 변경 마이그레이션에 `TRUNCATE`가 포함되어 있습니다.
 
-새 Supabase 프로젝트에 `supabase/migrations/`의 SQL 파일을 파일명 순서대로 한 번 적용합니다. 적용 후 문서를 업로드하면 필요한 비공개 `documents` Storage 버킷을 생성합니다.
+## 8. 테스트 및 품질 검증
 
-**기존 데이터가 있는 DB에 전체 SQL을 다시 실행하지 마세요.** 차원 변경 마이그레이션에는 `document_chunks`를 비우는 `TRUNCATE`가 포함되어 있습니다. 기존 DB를 변경해야 한다면 먼저 백업하고, 이미 적용한 마이그레이션은 다시 실행하지 마세요.
-
-벡터 검색 API는 등록된 문서의 일부 내용을 반환합니다. 공개 데모를 배포할 때는 공개해도 되는 자료만 연결된 DB에 넣으세요. 코드 저장소에는 실제 Supabase 접속 설정이 포함되어 있지 않습니다.
-
-## 주요 경로
-
-- `/chat` — 문서 기반 채팅
-- `/search` — 문서 검색 단독 페이지 (사이드바 메뉴에는 없음, 관리자 > 색인 검색 탭과 같은 기능)
-- `/call` — 공개 데모 연락처 안내
-- `/admin` — 관리자 로그인 및 문서 관리
-- `/api/health` — 상태 확인
-- `/api/chat`, `/api/search` — 사용자용 RAG API
-- `/api/admin/*` — 관리자 API
-
-## DB 마이그레이션 파일
-
-1. `20240901000000_create_tables.sql` — 테이블, 트리거, 초기 벡터 인덱스
-2. `20240901000100_create_rpc_functions.sql` — 벡터 검색 및 청크 관리 함수
-3. `20240901000200_migrate_to_gemini_embedding.sql` — 기존 임베딩 차원 변경 이력
-4. `20240902000000_improve_vector_search.sql` — 최종 384차원 벡터와 HNSW 검색 인덱스
-
-## 점검 명령
+외부 API 키 없이 로컬과 GitHub Actions(`.github/workflows/ci.yml`)에서 전체 검증을 재현할 수 있습니다.
 
 ```bash
 npm run lint
 npm run typecheck
 npm test
 npm run build
-npm run screenshots   # Playwright로 docs/screenshots/ 재생성 (최초 1회 npx playwright install chromium)
 ```
 
-## 검증 방식
-
-이 저장소는 소스 공개용 포트폴리오이며 **라이브 데모는 운영하지 않습니다.** 모든 검증은 외부 API 키 없이 수행합니다.
-
-- **CI:** GitHub Actions(`.github/workflows/ci.yml`)가 push·PR마다 Node 22에서 `lint → typecheck → test → build`를 실행합니다. build에는 `NEXT_PUBLIC_SUPABASE_URL=http://localhost:54321`과 dummy 키만 주입합니다.
-- **테스트:** `npm test`는 `src/**/*.test.ts`를 tsx로 실행하는 Node 테스트 러너입니다. 라우팅, 문서 파싱, 검색 필터, 관리자 세션 서명·위조 거부를 검증합니다.
-- **인증 흐름:** dummy env로 서버를 띄워 잘못된 토큰 401, 올바른 토큰 200과 HttpOnly 세션 쿠키(응답 본문에는 세션 없음), 쿠키 없는 관리자 API 401, 쿠키가 있는 요청의 인증 통과를 확인했습니다.
-- **스크린샷:** `npm run screenshots`는 Playwright `page.route`로 `/api/chat`, `/api/search`, `/api/admin/*` 응답을 가상 주거 FAQ fixture로 대체한 mock 화면입니다. 화면의 문서명과 답변은 실제 데이터가 아닙니다.
-
-실제로 문서를 색인하고 답변을 생성하려면 Supabase 프로젝트와 Groq API 키가 필요합니다(스캔 PDF OCR은 Gemini API 키 추가).
+- **단위 테스트 (`npm test`):** `scripts/run-tests.mjs`가 `src/**/*.test.ts`를 자동 탐색해 실행합니다. 질문 라우팅, 검색 키워드/유사도 필터, Parent-Child 청킹, 6종 문서 파서(PDF/DOCX/HWPX/XLSX/PPTX/TXT/XML), RAG 컨텍스트/출처 포맷, 관리자 세션 서명·위조 거부, 업로드 검증·파일명 정규화·UUID 검증, OCR 헤더 전달을 검증합니다.
+- **오프라인 프로덕션 빌드:** CI와 동일하게 dummy 환경변수만으로 `npm run build`를 검증합니다.
+- **스크린샷 재현:** `npm run screenshots` 실행 시 Playwright가 fixture mock API로 5개 화면(`docs/screenshots/*.png`)을 재생성합니다(최초 1회 `npx playwright install chromium` 필요).
 
 ## 라이선스
 

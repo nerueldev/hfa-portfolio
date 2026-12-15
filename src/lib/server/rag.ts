@@ -47,6 +47,7 @@ export async function searchFaqs(query: string): Promise<FaqMatch[]> {
 
   const orConditions = keywords
     .slice(0, 4)
+    .map((k) => k.replace(/[%_\\]/g, '\\$&'))
     .flatMap((k) => [`question.ilike.%${k}%`, `answer.ilike.%${k}%`, `keywords.ilike.%${k}%`])
     .join(',');
 

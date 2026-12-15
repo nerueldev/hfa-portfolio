@@ -69,7 +69,10 @@ export function DocumentUploadPanel({
           type="file"
           className="sr-only"
           accept={UPLOAD_ACCEPT_ATTR}
-          onChange={(event) => onChooseFile(event.target.files?.[0] ?? null)}
+          onChange={(event) => {
+            onChooseFile(event.target.files?.[0] ?? null);
+            event.currentTarget.value = "";
+          }}
           disabled={disabled}
         />
       </label>
