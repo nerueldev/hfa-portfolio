@@ -60,7 +60,7 @@ export function RetrievalTracePanel({
       <summary className="flex cursor-pointer list-none items-center gap-2 px-3 py-2 text-zinc-600 marker:hidden hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white [&::-webkit-details-marker]:hidden">
         <ChevronRight size={14} className="shrink-0 transition-transform group-open/trace:rotate-90" />
         <Route size={13} className="shrink-0 text-primary dark:text-emerald-400" />
-        <span className="font-medium">검색 과정 보기</span>
+        <span className="shrink-0 whitespace-nowrap font-medium">검색 과정 보기</span>
         <span className="truncate text-zinc-400 dark:text-zinc-500">{summary}</span>
       </summary>
 
