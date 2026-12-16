@@ -61,7 +61,7 @@
 - `actions/checkout`, `actions/setup-node`를 v7로 올렸습니다.
 
 ### 저장소
-- MIT 라이선스를 추가하고 README에 표기했습니다.
+- MIT 라이선스를 추가하고 README에 표기했습니다. (이후 포트폴리오 열람 전용 고지로 변경되었습니다. 현재 조건은 README의 라이선스 항목을 따릅니다.)
 - GitHub 저장소 설명과 토픽을 설정했습니다.
 
 ### 테스트
