@@ -13,6 +13,7 @@
     "start": "next start",
     "lint": "eslint .",
     "test": "node scripts/run-tests.mjs",
+    "eval": "tsx scripts/eval.ts",
     "typecheck": "tsc --noEmit",
     "screenshots": "node scripts/screenshots.mjs"
   },
