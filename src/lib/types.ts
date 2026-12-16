@@ -1,4 +1,5 @@
 import type { AnswerMode } from './routing';
+import type { RetrievalTrace } from './trace';
 
 export type Source = {
   documentId: string;
@@ -17,6 +18,9 @@ export type ChatMessage = {
   sources?: Source[];
   confidence?: '높음' | '보통' | '낮음';
   answerMode?: AnswerMode;
+  trace?: RetrievalTrace;
+  /** True while SSE deltas are still arriving. */
+  streaming?: boolean;
 };
 
 export type SearchResult = {

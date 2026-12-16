@@ -1,17 +1,22 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
-import { generate } from '@/lib/ai/groq';
-import { filterByRelevance } from '@/lib/retrieval';
+import { generate, generateStream } from '@/lib/ai/groq';
+import { extractKeywords, partitionByRelevance, RELEVANCE_MARGIN, similarityThreshold } from '@/lib/retrieval';
 import { classifyQuestion, isGreetingOnly } from '@/lib/routing';
 import {
   buildRagContext,
   buildRagPrompt,
   formatRagSources,
-  searchFaqs,
+  searchFaqCandidates,
   searchVectorChunks,
   type FaqMatch,
   type VectorSearchMatch,
 } from '@/lib/server/rag';
+import { encodeSseEvent } from '@/lib/sse';
+import { buildRetrievalTrace, type RetrievalTrace, type TraceCandidateStatus } from '@/lib/trace';
+import type { RankedFaq } from '@/lib/retrieval';
+
+const MAX_CONTEXT_CHUNKS = 3;
 
 const bodySchema = z.object({
   message: z.string().trim().min(2).max(2000),
@@ -20,7 +25,43 @@ const bodySchema = z.object({
     .array(z.object({ role: z.enum(['user', 'assistant']), content: z.string().trim().min(1).max(2000) }))
     .max(6)
     .optional(),
+  /** Opt-in Server-Sent Events. Omitted/false keeps the original single JSON response. */
+  stream: z.boolean().optional(),
 });
+
+/** Set RAG_TRACE_ENABLED=false to omit the retrieval trace (candidate names and scores) from responses. */
+function traceEnabled() {
+  return process.env.RAG_TRACE_ENABLED !== 'false';
+}
+
+function withTrace<T extends object>(body: T, trace: RetrievalTrace) {
+  return traceEnabled() ? { ...body, trace } : body;
+}
+
+function chunkCandidates(
+  matches: VectorSearchMatch[],
+  status: TraceCandidateStatus,
+) {
+  return matches.map((m) => ({
+    id: m.id,
+    kind: 'chunk' as const,
+    label: m.document_name ?? '주택관리 문서',
+    detail: m.section_title,
+    score: Number((m.score ?? 0).toFixed(4)),
+    status,
+  }));
+}
+
+function faqCandidates(ranked: RankedFaq<FaqMatch>[]) {
+  return ranked.map(({ faq, score, status }) => ({
+    id: `faq-${faq.id}`,
+    kind: 'faq' as const,
+    label: `주택관리 FAQ (${faq.category ?? '일반'})`,
+    detail: faq.question,
+    score,
+    status,
+  }));
+}
 
 export async function POST(request: Request) {
   let payload: z.infer<typeof bodySchema>;
@@ -30,50 +71,77 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: '요청 형식이 올바르지 않습니다.' }, { status: 400 });
   }
 
-  const { message, category, history } = payload;
+  const { message, category, history, stream } = payload;
+  const keywords = extractKeywords(message);
 
   const route = classifyQuestion(message);
   if (route === 'UNSUPPORTED_EXTERNAL') {
-    return NextResponse.json({
+    return NextResponse.json(withTrace({
       answer: '현재 연결된 주택관리 문서 및 AI 지식으로는 실시간 외부 정보(날씨, 주가 등)를 확인할 수 없습니다.',
       answerMode: 'external_required',
       sources: [],
-    });
+    }, buildRetrievalTrace({ mode: 'live', route, keywords })));
   }
 
   if (route === 'GENERAL_ALLOWED' && isGreetingOnly(message)) {
-    return NextResponse.json({
+    return NextResponse.json(withTrace({
       answer: '안녕하세요! 주택관리 전문 AI 도우미입니다. 관리비, 입주·퇴거, 시설 유지보수, 주차, 서류 신청 등 주택관리 관련 질문은 물론 일반 생활 질문도 안내해 드립니다.',
       answerMode: 'general',
       sources: [],
-    });
+    }, buildRetrievalTrace({ mode: 'live', route, keywords })));
   }
 
+  const retrievalStart = performance.now();
   let vectorMatches: VectorSearchMatch[];
-  let faqMatches: FaqMatch[];
+  let rankedFaqs: RankedFaq<FaqMatch>[];
   try {
-    [vectorMatches, faqMatches] = await Promise.all([
+    [vectorMatches, rankedFaqs] = await Promise.all([
       searchVectorChunks({ query: message, topK: 5, categoryId: category, timeoutMs: 5000 }),
-      searchFaqs(message),
+      searchFaqCandidates(message, keywords),
     ]);
   } catch (e) {
     console.error('Chat retrieval unavailable:', e instanceof Error ? e.message : e);
     return NextResponse.json({ error: '문서 검색 서비스를 사용할 수 없습니다.' }, { status: 503 });
   }
+  const retrievalMs = Math.round(performance.now() - retrievalStart);
 
-  const usedVectorMatches = filterByRelevance(vectorMatches).slice(0, 3);
+  const { kept, dropped, cutoff } = partitionByRelevance(vectorMatches, RELEVANCE_MARGIN);
+  const usedVectorMatches = kept.slice(0, MAX_CONTEXT_CHUNKS);
+  const faqMatches = rankedFaqs.filter((r) => r.status === 'used').map((r) => r.faq);
+
+  const traceInput = {
+    mode: 'live' as const,
+    route,
+    keywords,
+    threshold: similarityThreshold(),
+    margin: RELEVANCE_MARGIN,
+    cutoff,
+    faqs: faqCandidates(rankedFaqs),
+    chunks: [
+      ...chunkCandidates(usedVectorMatches, 'used'),
+      ...chunkCandidates(kept.slice(MAX_CONTEXT_CHUNKS), 'over_limit'),
+      ...chunkCandidates(dropped, 'below_margin'),
+    ],
+  };
+
   if (usedVectorMatches.length === 0 && faqMatches.length === 0) {
-    return NextResponse.json({
+    return NextResponse.json(withTrace({
       answer: '현재 등록된 주택관리 규약, FAQ 및 관리 문서에서 질문과 일치하는 정보를 찾지 못했습니다. 질문 키워드를 구체적으로 입력해 주시거나 관리사무소에 직접 문의해 주세요.',
       answerMode: 'rag',
       sources: [],
-    });
+    }, buildRetrievalTrace({ ...traceInput, timings: { retrievalMs } })));
   }
 
   const historyText = history?.map((h) => `${h.role}: ${h.content}`).join('\n').slice(0, 500) ?? '';
   const context = buildRagContext(faqMatches, usedVectorMatches);
   const prompt = buildRagPrompt({ context, historyText, message });
+  const sources = formatRagSources(faqMatches, usedVectorMatches);
 
+  if (stream) {
+    return streamAnswer({ prompt, sources, traceInput, retrievalMs });
+  }
+
+  const generationStart = performance.now();
   let answer: string;
   try {
     answer = await generate(prompt);
@@ -81,10 +149,57 @@ export async function POST(request: Request) {
     console.error('Answer generation unavailable:', e instanceof Error ? e.message : e);
     return NextResponse.json({ error: '답변 생성 서비스를 사용할 수 없습니다.' }, { status: 502 });
   }
+  const generationMs = Math.round(performance.now() - generationStart);
 
-  return NextResponse.json({
+  return NextResponse.json(withTrace({
     answer,
     answerMode: 'rag',
-    sources: formatRagSources(faqMatches, usedVectorMatches),
+    sources,
+  }, buildRetrievalTrace({ ...traceInput, timings: { retrievalMs, generationMs } })));
+}
+
+/**
+ * SSE protocol: `meta` (answerMode, sources, trace) → `delta`* ({ text }) → `done` ({ trace })
+ * or `error` ({ error }). Sources arrive before the first token so the UI can render them early.
+ */
+function streamAnswer(params: {
+  prompt: string;
+  sources: ReturnType<typeof formatRagSources>;
+  traceInput: Parameters<typeof buildRetrievalTrace>[0];
+  retrievalMs: number;
+}) {
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (event: string, data: unknown) => controller.enqueue(encoder.encode(encodeSseEvent(event, data)));
+      send('meta', withTrace(
+        { answerMode: 'rag', sources: params.sources },
+        buildRetrievalTrace({ ...params.traceInput, timings: { retrievalMs: params.retrievalMs } }),
+      ));
+
+      const generationStart = performance.now();
+      try {
+        for await (const text of generateStream(params.prompt)) send('delta', { text });
+        const generationMs = Math.round(performance.now() - generationStart);
+        send('done', withTrace({}, buildRetrievalTrace({
+          ...params.traceInput,
+          timings: { retrievalMs: params.retrievalMs, generationMs },
+        })));
+      } catch (e) {
+        console.error('Answer streaming unavailable:', e instanceof Error ? e.message : e);
+        send('error', { error: '답변 생성 서비스를 사용할 수 없습니다.' });
+      } finally {
+        controller.close();
+      }
+    },
+  });
+
+  return new Response(body, {
+    headers: {
+      'Content-Type': 'text/event-stream; charset=utf-8',
+      'Cache-Control': 'no-cache, no-transform',
+      Connection: 'keep-alive',
+      'X-Accel-Buffering': 'no',
+    },
   });
 }

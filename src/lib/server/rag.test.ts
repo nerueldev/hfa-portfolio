@@ -33,7 +33,16 @@ test('buildRagContext combines FAQ and vector matches within the 1800-char budge
   assert.ok(ctx.includes('관리비 납부일은 언제인가요?'));
   assert.ok(ctx.includes('제2조 (관리비)'));
   assert.ok(ctx.length <= 1800);
+  // Context items are numbered in the same order as `sources` so [n] citations line up.
+  assert.ok(ctx.startsWith('[1] 자주 묻는 질문(FAQ)'));
+  assert.ok(ctx.includes('[2] 문서: 관리규약.pdf'));
 });
+
+test('buildRagPrompt asks the model to cite sources with [n] markers', () => {
+  const prompt = buildRagPrompt({ context: '[1] 참고', historyText: '', message: '질문' });
+  assert.ok(prompt.includes('[1], [2]처럼'));
+});
+
 
 test('buildRagPrompt includes context, optional history, and question', () => {
   const prompt = buildRagPrompt({

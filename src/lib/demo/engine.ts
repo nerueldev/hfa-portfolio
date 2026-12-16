@@ -1,7 +1,8 @@
 import { splitChildChunks, splitParentChunks } from '@/lib/chunking_ext';
 import { validateUploadFile } from '@/lib/file-type';
-import { extractKeywords, scoreFaq } from '@/lib/retrieval';
+import { extractKeywords, rankFaqs } from '@/lib/retrieval';
 import { classifyQuestion, isGreetingOnly, type AnswerMode } from '@/lib/routing';
+import { buildRetrievalTrace, type RetrievalTrace } from '@/lib/trace';
 import type { AdminDocumentItem, AdminOverview, SearchResult, Source } from '@/lib/types';
 import {
   faqToSource,
@@ -15,10 +16,19 @@ export type DemoChatResponse = {
   answer: string;
   answerMode: AnswerMode;
   sources: Source[];
+  trace: RetrievalTrace;
 };
 
 const DEMO_NOTICE =
   '\n\n---\n*※ 인터랙티브 데모 안내: 이 답변은 실제 LLM·DB를 호출하지 않고 브라우저 내 가상 아파트 규약 데이터로 생성된 체험 응답입니다.*';
+
+/**
+ * Minimum keyword scores for demo evidence, chosen with `npm run eval` (docs/EVAL.md):
+ * chunks need ≥2 so a single incidental body hit ("24시간" for "운영 시간") is not evidence,
+ * while FAQs keep 1 because raising it dropped Hit@3 from 100% to 87.5% on the eval set.
+ */
+const DEMO_FAQ_MIN_SCORE = 1;
+const DEMO_CHUNK_MIN_SCORE = 2;
 
 let demoDocuments: AdminDocumentItem[] = INITIAL_DEMO_DOCUMENTS.map((d) => ({ ...d }));
 let demoChunks: DemoChunkEntry[] = INITIAL_DEMO_CHUNKS.map((c) => ({ ...c }));
@@ -47,7 +57,7 @@ export function runDemoSearch(query: string): SearchResult[] {
 
   const ranked = demoChunks
     .map((chunk) => ({ chunk, rawScore: scoreChunk(chunk, terms) }))
-    .filter(({ rawScore }) => rawScore > 0)
+    .filter(({ rawScore }) => rawScore >= DEMO_CHUNK_MIN_SCORE)
     .sort((a, b) => b.rawScore - a.rawScore)
     .slice(0, 6);
 
@@ -64,14 +74,27 @@ export function runDemoSearch(query: string): SearchResult[] {
   }));
 }
 
-/** Deterministic in-browser chat using the real routing & keyword-scoring logic. */
+const DEMO_CONTEXT_CHUNKS = 3;
+
+/** Append a `[n]` citation marker to every paragraph of an answer. */
+function cite(text: string, n: number) {
+  return text
+    .split('\n\n')
+    .map((p) => (p.trim() ? `${p.trimEnd()} [${n}]` : p))
+    .join('\n\n');
+}
+
+/** Deterministic in-browser chat using the real routing, keyword-scoring and trace logic. */
 export function runDemoChat(message: string): DemoChatResponse {
   const route = classifyQuestion(message);
+  const keywords = extractKeywords(message);
+
   if (route === 'UNSUPPORTED_EXTERNAL') {
     return {
       answer: '현재 연결된 주택관리 문서 및 AI 지식으로는 실시간 외부 정보(날씨, 주가 등)를 확인할 수 없습니다.',
       answerMode: 'external_required',
       sources: [],
+      trace: buildRetrievalTrace({ mode: 'demo', route, keywords }),
     };
   }
 
@@ -81,20 +104,37 @@ export function runDemoChat(message: string): DemoChatResponse {
         '안녕하세요! 주택관리 전문 AI 도우미(인터랙티브 데모)입니다. 관리비, 주차 등록, 누수, 전입신고, 반려동물 등 가상 아파트 규약에 대해 질문해 보세요.',
       answerMode: 'general',
       sources: [],
+      trace: buildRetrievalTrace({ mode: 'demo', route, keywords }),
     };
   }
 
-  const keywords = extractKeywords(message);
-  const faqMatches = keywords.length
-    ? INITIAL_DEMO_FAQS
-        .map((faq) => ({ faq, score: scoreFaq(faq, keywords) }))
-        .filter(({ score }) => score >= 1)
-        .sort((a, b) => b.score - a.score)
-        .slice(0, 2)
-        .map(({ faq }) => faq)
-    : [];
+  const rankedFaqs = keywords.length ? rankFaqs(INITIAL_DEMO_FAQS, keywords, { minScore: DEMO_FAQ_MIN_SCORE, limit: 2 }) : [];
+  const faqMatches = rankedFaqs.filter((r) => r.status === 'used').map((r) => r.faq);
 
-  const chunkMatches = runDemoSearch(message).slice(0, 3);
+  const chunkCandidates = runDemoSearch(message);
+  const chunkMatches = chunkCandidates.slice(0, DEMO_CONTEXT_CHUNKS);
+
+  const trace = buildRetrievalTrace({
+    mode: 'demo',
+    route,
+    keywords,
+    faqs: rankedFaqs.map(({ faq, score, status }) => ({
+      id: faq.id,
+      kind: 'faq' as const,
+      label: `주택관리 FAQ (${faq.category})`,
+      detail: faq.question,
+      score,
+      status,
+    })),
+    chunks: chunkCandidates.map((c, idx) => ({
+      id: c.chunkId,
+      kind: 'chunk' as const,
+      label: c.documentName,
+      detail: c.sectionTitle,
+      score: c.score ?? 0,
+      status: idx < DEMO_CONTEXT_CHUNKS ? ('used' as const) : ('over_limit' as const),
+    })),
+  });
 
   if (faqMatches.length === 0 && chunkMatches.length === 0) {
     return {
@@ -102,12 +142,18 @@ export function runDemoChat(message: string): DemoChatResponse {
         '현재 데모에 등록된 가상 주택관리 규약 및 FAQ에서 질문과 일치하는 정보를 찾지 못했습니다. "관리비", "주차 등록", "누수", "전입신고", "반려동물" 등으로 질문해 보시거나 관리자 탭에서 TXT 문서를 직접 업로드해 체험해 보세요.',
       answerMode: 'rag',
       sources: [],
+      trace,
     };
   }
 
-  const primaryAnswer =
-    faqMatches[0]?.answer ??
-    `등록된 문서 **${chunkMatches[0].documentName}**에서 관련 내용을 찾았습니다:\n\n${chunkMatches[0].excerpt}`;
+  // Sources follow the same order as the trace citations: FAQs first, then document chunks.
+  const firstChunkCitation = faqMatches.length + 1;
+  const body = faqMatches[0]
+    ? cite(faqMatches[0].answer, 1)
+    : `등록된 문서 **${chunkMatches[0].documentName}**에서 관련 내용을 찾았습니다.\n\n${chunkMatches[0].excerpt} [${firstChunkCitation}]`;
+  const related = faqMatches[0] && chunkMatches[0]
+    ? `\n\n관련 규정: **${chunkMatches[0].sectionTitle}** [${firstChunkCitation}]`
+    : '';
 
   const sources: Source[] = [
     ...faqMatches.map(faqToSource),
@@ -123,9 +169,10 @@ export function runDemoChat(message: string): DemoChatResponse {
   ];
 
   return {
-    answer: `${primaryAnswer}${DEMO_NOTICE}`,
+    answer: `${body}${related}${DEMO_NOTICE}`,
     answerMode: 'rag',
     sources,
+    trace,
   };
 }
 
