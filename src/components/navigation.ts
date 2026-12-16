@@ -13,7 +13,8 @@ export const hiddenPages: Pick<NavItem, "href" | "label" | "description">[] = [
   { href: "/search", label: "문서 검색", description: "관리규정·안내문 의미 기반 검색" },
 ];
 
-export const APP_VERSION = "5.0.3";
+// Injected from package.json by next.config.ts so the label never drifts from the release.
+export const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION ?? "dev";
 
 export function isActive(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);

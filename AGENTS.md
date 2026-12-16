@@ -16,8 +16,10 @@ Avoid scanning or loading these paths unless the task specifically targets them:
 
 | Feature / Concern | Primary Entry Points | Unit Tests |
 | --- | --- | --- |
-| **Chat UI** | `src/components/ChatInterface.tsx`, `src/components/MessageCard.tsx`, `src/components/MessageInput.tsx` | — |
-| **Chat API & RAG** | `src/app/api/chat/route.ts`, `src/lib/server/rag.ts`, `src/lib/routing.ts`, `src/lib/retrieval.ts` | `src/lib/routing.test.ts`, `src/lib/retrieval.test.ts`, `src/lib/server/rag.test.ts` |
+| **Chat UI** | `src/components/ChatInterface.tsx`, `src/components/MessageCard.tsx`, `src/components/MessageInput.tsx`, `src/components/RetrievalTracePanel.tsx` | — |
+| **Chat API & RAG** | `src/app/api/chat/route.ts`, `src/lib/server/rag.ts`, `src/lib/routing.ts`, `src/lib/retrieval.ts`, `src/lib/trace.ts` | `src/lib/routing.test.ts`, `src/lib/retrieval.test.ts`, `src/lib/server/rag.test.ts`, `src/lib/trace.test.ts` |
+| **Citations & Streaming** | `src/lib/citations.ts`, `src/lib/sse.ts`, `src/lib/ai/groq.ts` (`generateStream`) | `src/lib/citations.test.ts`, `src/lib/sse.test.ts`, `src/lib/ai/groq.test.ts` |
+| **Offline Evaluation** | `src/lib/eval/{dataset,metrics}.ts`, `scripts/eval.ts`, `docs/EVAL.md` | `src/lib/eval/metrics.test.ts` |
 | **Semantic Search** | `src/app/api/search/route.ts`, `src/lib/server/rag.ts`, `src/components/SearchBar.tsx` | `src/lib/retrieval.test.ts`, `src/lib/server/rag.test.ts` |
 | **Admin Auth & Session** | `src/app/api/admin/login/route.ts`, `src/lib/server/admin-session.ts`, `src/lib/server/admin-documents.ts` (`isAuthorizedAdminRequest`) | `src/lib/server/admin-session.test.ts` |
 | **Admin API (Upload / CRUD)** | `src/app/api/admin/[...path]/route.ts`, `src/lib/server/admin-documents.ts`, `src/lib/file-type.ts` | `src/lib/file-type.test.ts`, `src/lib/server/admin-documents.test.ts` |
@@ -39,6 +41,7 @@ All verification runs offline without live external API keys (matching `.github/
 npm run lint
 npm run typecheck
 npm test
+npm run eval
 npm run build
 ```
 
@@ -47,7 +50,9 @@ For `npm run build` in an environment without `.env.local`, inject dummy env var
 
 ## Invariants & Guardrails
 
-- **API contracts**: Keep `/api/health`, `/api/chat`, `/api/search`, `/api/admin/login`, and `/api/admin/{overview,documents,upload,documents/:id/reprocess,documents/:id}` request/response shapes backwards-compatible.
+- **API contracts**: `/api/chat` JSON stays the default; `trace` is additive and SSE is opt-in via `stream: true`. Keep `/api/health`, `/api/chat`, `/api/search`, `/api/admin/login`, and `/api/admin/{overview,documents,upload,documents/:id/reprocess,documents/:id}` request/response shapes backwards-compatible.
 - **Security**: Never expose `SUPABASE_SERVICE_ROLE_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY`, or `ADMIN_API_TOKEN` to the client. Admin sessions must stay HttpOnly cookie-only (never returned in JSON bodies) and use constant-time verification.
 - **Upload policy**: Edit `src/lib/file-type.ts` (`ALLOWED_UPLOAD_EXTENSIONS`, `MAX_UPLOAD_BYTES`, `validateUploadFile`) so client and server validation remain synchronized.
+- **Citation order**: context numbering, `sources` and `trace` citations must all stay FAQ-first then chunks, or `[n]` chips point at the wrong card.
+- **Retrieval tuning**: run `npm run eval` before and after changing keywords, thresholds or scoring, and update `docs/EVAL.md`.
 - **Testing**: Colocate `*.test.ts` next to the module under `src/`. `scripts/run-tests.mjs` auto-discovers all `src/**/*.test.ts` files.

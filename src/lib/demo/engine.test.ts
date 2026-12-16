@@ -30,6 +30,15 @@ test('runDemoChat handles greetings, external info refusal, grounded FAQ matches
   assert.ok(fee.answer.includes('인터랙티브 데모 안내'));
   assert.ok(fee.sources.length >= 1);
 
+  // Citations and trace line up with the sources array.
+  assert.ok(fee.answer.includes('[1]'));
+  assert.equal(fee.trace.mode, 'demo');
+  assert.equal(fee.trace.outcome, 'answered');
+  const used = fee.trace.candidates.filter((c) => c.status === 'used');
+  assert.equal(used.length, fee.sources.length);
+  assert.deepEqual(used.map((c) => c.citation), fee.sources.map((_, i) => i + 1));
+  assert.equal(external.trace.outcome, 'external_blocked');
+
   const miss = runDemoChat('우주정거장 도킹 절차 알려줘');
   assert.equal(miss.answerMode, 'rag');
   assert.equal(miss.sources.length, 0);
