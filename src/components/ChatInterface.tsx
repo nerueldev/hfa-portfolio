@@ -4,8 +4,22 @@ import { ArrowUpRight, Loader2, Sparkles, SquarePen } from "lucide-react";
 import type { ChatMessage } from "@/lib/types";
 import { IS_DEMO_MODE } from "@/lib/demo/config";
 import { runDemoChat } from "@/lib/demo/engine";
+import { createSseParser } from "@/lib/sse";
+import type { RetrievalTrace } from "@/lib/trace";
 import MessageInput from "./MessageInput";
 import { MessageCard } from "./MessageCard";
+
+type ChatPayload = {
+  answer?: string;
+  sources?: ChatMessage["sources"];
+  confidence?: ChatMessage["confidence"];
+  answerMode?: ChatMessage["answerMode"];
+  trace?: RetrievalTrace;
+  error?: string;
+};
+
+const DEMO_STREAM_SLICE = 4;
+const DEMO_STREAM_DELAY_MS = 14;
 
 const suggestions = [
   "관리비 납부일은 언제인가요?",
@@ -40,49 +54,85 @@ export function ChatInterface() {
     }
   }
 
+  function patchMessage(id: string, patch: (message: ChatMessage) => ChatMessage) {
+    setMessages((old) => old.map((item) => (item.id === id ? patch(item) : item)));
+  }
+
   async function send(message: string, options?: { regenerateId?: string; existingUser?: ChatMessage }) {
     if (!message.trim() || pending) return;
     const user = options?.existingUser ?? { id: crypto.randomUUID(), role: "user" as const, content: message.trim() };
+    const previousMessages = options?.regenerateId ? messages.slice(0, messages.findIndex((item) => item.id === options.regenerateId)) : messages;
     setMessages((old) => options?.regenerateId ? old.filter((item) => item.id !== options.regenerateId) : [...old, user]);
     setPending(true);
 
     if (IS_DEMO_MODE) {
       await new Promise((resolve) => window.setTimeout(resolve, 180));
       const demo = runDemoChat(user.content);
+      const id = crypto.randomUUID();
       setMessages((old) => [
         ...old,
-        {
-          id: crypto.randomUUID(),
-          role: "assistant",
-          content: demo.answer,
-          sources: demo.sources,
-          answerMode: demo.answerMode,
-        },
+        { id, role: "assistant", content: "", sources: demo.sources, answerMode: demo.answerMode, trace: demo.trace, streaming: true },
       ]);
+      // Replay the deterministic answer in small slices to mirror the live SSE experience.
+      for (let i = 0; i < demo.answer.length; i += DEMO_STREAM_SLICE) {
+        await new Promise((resolve) => window.setTimeout(resolve, DEMO_STREAM_DELAY_MS));
+        const content = demo.answer.slice(0, i + DEMO_STREAM_SLICE);
+        patchMessage(id, (item) => ({ ...item, content }));
+      }
+      patchMessage(id, (item) => ({ ...item, content: demo.answer, streaming: false }));
       setPending(false);
       return;
     }
 
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 60000);
+    let streamId: string | null = null;
     try {
-      const previousMessages = options?.regenerateId ? messages.slice(0, messages.findIndex((item) => item.id === options.regenerateId)) : messages;
       const history = previousMessages.slice(-6).map(({ role, content }) => ({ role, content }));
       const response = await fetch("/api/chat", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ message: user.content, history }),
+        headers: { "Content-Type": "application/json", Accept: "text/event-stream, application/json" },
+        body: JSON.stringify({ message: user.content, history, stream: true }),
         signal: controller.signal,
       });
+
+      // Short-circuit answers (greeting, refusal, no evidence) and errors still arrive as JSON.
+      if (response.ok && response.body && response.headers.get("content-type")?.includes("text/event-stream")) {
+        const id = crypto.randomUUID();
+        streamId = id;
+        let failure: string | null = null;
+        const parser = createSseParser(({ event, data }) => {
+          const payload = JSON.parse(data) as ChatPayload & { text?: string };
+          if (event === "meta") {
+            setMessages((old) => [
+              ...old,
+              { id, role: "assistant", content: "", sources: payload.sources, answerMode: payload.answerMode, trace: payload.trace, streaming: true },
+            ]);
+          } else if (event === "delta" && payload.text) {
+            const text = payload.text;
+            patchMessage(id, (item) => ({ ...item, content: item.content + text }));
+          } else if (event === "done") {
+            patchMessage(id, (item) => ({ ...item, trace: payload.trace ?? item.trace, streaming: false }));
+          } else if (event === "error") {
+            failure = payload.error ?? "답변을 가져오지 못했습니다.";
+          }
+        });
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder();
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          parser.push(decoder.decode(value, { stream: true }));
+        }
+        parser.flush();
+        if (failure) throw new Error(failure);
+        patchMessage(id, (item) => ({ ...item, streaming: false }));
+        return;
+      }
+
       const raw = await response.text();
-      let data: {
-        answer?: string;
-        sources?: ChatMessage["sources"];
-        confidence?: ChatMessage["confidence"];
-        answerMode?: ChatMessage["answerMode"];
-        error?: string;
-      };
-      try { data = JSON.parse(raw) as typeof data; } catch { throw new Error("서버 응답을 해석하지 못했습니다."); }
+      let data: ChatPayload;
+      try { data = JSON.parse(raw) as ChatPayload; } catch { throw new Error("서버 응답을 해석하지 못했습니다."); }
       if (!response.ok) throw new Error(data.error || "답변을 가져오지 못했습니다.");
       setMessages((old) => [
         ...old,
@@ -93,23 +143,21 @@ export function ChatInterface() {
           sources: data.sources,
           confidence: data.confidence,
           answerMode: data.answerMode,
+          trace: data.trace,
         },
       ]);
     } catch (error) {
       const message = error instanceof DOMException && error.name === "AbortError" ? "응답 시간이 초과되었습니다. 다시 시도해 주세요." : error instanceof Error ? error.message : "잠시 후 다시 시도해 주세요.";
-      setMessages((old) => [
-        ...old,
-        {
-          id: crypto.randomUUID(),
-          role: "assistant",
-          content: `죄송합니다. ${message}`,
-        },
-      ]);
+      const failed: ChatMessage = { id: crypto.randomUUID(), role: "assistant", content: `죄송합니다. ${message}` };
+      // Replace a half-streamed answer rather than leaving a truncated reply on screen.
+      setMessages((old) => [...old.filter((item) => item.id !== streamId), failed]);
     } finally {
       window.clearTimeout(timeout);
       setPending(false);
     }
   }
+
+  const isStreaming = messages.some((item) => item.streaming);
 
   return (
     <section className="mx-auto flex h-full w-full max-w-3xl flex-1 flex-col overflow-hidden">
@@ -170,7 +218,7 @@ export function ChatInterface() {
               />
             ))}
 
-            {pending && (
+            {pending && !isStreaming && (
               <article className="flex items-start gap-3 animate-fade-up" aria-live="polite">
                 <span className="grid h-8 w-8 shrink-0 place-items-center rounded-lg bg-primary/10 text-primary dark:bg-emerald-500/15 dark:text-emerald-400">
                   <Loader2 size={16} className="animate-spin" />
