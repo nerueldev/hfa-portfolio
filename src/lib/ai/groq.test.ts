@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { generate } from './groq.ts';
+import { generate, generateStream } from './groq.ts';
 
 test('generate sends a chat completion request and removes Han characters from the answer', async () => {
   const previousFetch = globalThis.fetch;
@@ -54,5 +54,62 @@ test('generate rejects calls without an API key', async () => {
     await assert.rejects(generate('질문', { GROQ_API_KEY: '' }), /GROQ_API_KEY is not configured/);
   } finally {
     if (previousKey !== undefined) process.env.GROQ_API_KEY = previousKey;
+  }
+});
+
+function sseResponse(lines: string[]) {
+  const encoder = new TextEncoder();
+  const body = new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const line of lines) controller.enqueue(encoder.encode(line));
+      controller.close();
+    },
+  });
+  return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } });
+}
+
+test('generateStream yields deltas, strips Han characters and requests stream mode', async () => {
+  const previousFetch = globalThis.fetch;
+  let requestBody: Record<string, unknown> | undefined;
+  globalThis.fetch = async (_input, init) => {
+    requestBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    return sseResponse([
+      'data: {"choices":[{"delta":{"content":"  관리비는"}}]}\n\n',
+      'data: {"choices":[{"delta":{"content":" 25일 漢"}}]}\n\ndata: {"choices":[{"delta":{}}]}\n\n',
+      'data: {"choices":[{"delta":{"content":"까지입니다 [1]"}}]}\n\ndata: [DONE]\n\n',
+    ]);
+  };
+
+  try {
+    const parts: string[] = [];
+    for await (const text of generateStream('질문', { GROQ_API_KEY: 'k', GROQ_CHAT_MODEL: 'llama-3.3-70b-versatile' })) parts.push(text);
+    assert.equal(parts.join(''), '관리비는 25일 까지입니다 [1]');
+    assert.equal(requestBody?.stream, true);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test('generateStream falls back to the next model on 429 before the first token', async () => {
+  const previousFetch = globalThis.fetch;
+  const models: unknown[] = [];
+  globalThis.fetch = async (_input, init) => {
+    const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+    models.push(body.model);
+    if (models.length === 1) return new Response('rate limited', { status: 429 });
+    return sseResponse(['data: {"choices":[{"delta":{"content":"대체 모델 답변"}}]}\n\ndata: [DONE]\n\n']);
+  };
+  const warn = console.warn;
+  console.warn = () => {};
+
+  try {
+    const parts: string[] = [];
+    for await (const text of generateStream('질문', { GROQ_API_KEY: 'k', GROQ_CHAT_MODEL: 'llama-3.3-70b-versatile' })) parts.push(text);
+    assert.equal(parts.join(''), '대체 모델 답변');
+    assert.equal(models.length, 2);
+    assert.notEqual(models[0], models[1]);
+  } finally {
+    globalThis.fetch = previousFetch;
+    console.warn = warn;
   }
 });
