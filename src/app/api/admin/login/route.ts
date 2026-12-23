@@ -2,6 +2,10 @@ import { createHash, timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { createAdminSession, adminSessionCookie } from '@/lib/server/admin-session';
+import { createRateLimiter, enforceRateLimit } from '@/lib/server/rate-limit';
+
+// Slows down guessing the admin token. A person rarely needs ten tries in fifteen minutes.
+const checkRate = createRateLimiter({ limit: 10, windowMs: 15 * 60_000 });
 
 const loginSchema = z.object({ token: z.string().min(1).max(512) });
 
@@ -13,6 +17,9 @@ function tokensMatch(received: string, expected: string): boolean {
 }
 
 export async function POST(request: Request) {
+  const limited = enforceRateLimit(checkRate, request);
+  if (limited) return limited;
+
   try {
     const { token } = loginSchema.parse(await request.json());
     const expected = process.env.ADMIN_API_TOKEN;

@@ -7,6 +7,7 @@
 
 ### 보안
 - **DB 접근 제한:** Supabase는 테이블과 함수를 공개용 역할(`anon`, `authenticated`)에도 열어 둡니다. 모든 테이블에 RLS를 켜고 두 역할의 권한을 회수했습니다. 기존 DB에는 `20261223000000_lock_down_public_access.sql`만 추가로 적용하면 됩니다.
+- **요청 횟수 제한:** 로그인 없이 부를 수 있는 채팅·검색과 관리자 로그인에 주소별 한도를 넣었습니다(`src/lib/server/rate-limit.ts`). 넘으면 `429`와 `Retry-After`를 돌려줍니다.
 
 ## 7.0.0
 

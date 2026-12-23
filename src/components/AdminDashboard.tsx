@@ -104,6 +104,10 @@ export function AdminDashboard() {
         credentials: "include",
         body: JSON.stringify({ token: candidate }),
       });
+      if (response.status === 429) {
+        const { error } = (await response.json()) as { error?: string };
+        throw new Error(error ?? "로그인 시도가 너무 많습니다. 잠시 후 다시 시도해 주세요.");
+      }
       if (!response.ok) throw new Error("관리자 인증에 실패했습니다.");
       setToken("");
       setAuthenticated(true);

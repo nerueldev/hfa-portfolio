@@ -12,11 +12,15 @@ import {
   type VectorSearchMatch,
 } from '@/lib/server/rag';
 import { buildRagContext } from '@/lib/server/rag-context';
+import { createRateLimiter, enforceRateLimit } from '@/lib/server/rate-limit';
 import { encodeSseEvent } from '@/lib/sse';
 import { buildRetrievalTrace, type RetrievalTrace, type TraceCandidateStatus } from '@/lib/trace';
 import type { RankedFaq } from '@/lib/retrieval';
 
 const MAX_CONTEXT_CHUNKS = 3;
+
+// Every answer costs an embedding, a vector search and a Groq call, and this route needs no login.
+const checkRate = createRateLimiter({ limit: 30, windowMs: 60_000 });
 
 const bodySchema = z.object({
   message: z.string().trim().min(2).max(2000),
@@ -64,6 +68,9 @@ function faqCandidates(ranked: RankedFaq<FaqMatch>[], inContext: Set<string>) {
 }
 
 export async function POST(request: Request) {
+  const limited = enforceRateLimit(checkRate, request);
+  if (limited) return limited;
+
   let payload: z.infer<typeof bodySchema>;
   try {
     payload = bodySchema.parse(await request.json());

@@ -34,16 +34,27 @@ function observe(c: EvalCase, result: ChatResult, latencyMs?: number): EvalObser
   return { case: c, route: routeOf(result), retrieved: (result.sources ?? []).map((s) => s.chunkId), latencyMs };
 }
 
-async function runLive(cases: EvalCase[]): Promise<EvalObservation[]> {
-  const observations: EvalObservation[] = [];
-  for (const c of cases) {
+/** The server limits requests per client, so a long dataset waits for the next window instead of failing. */
+async function askLive(question: string): Promise<{ resp: Response; latencyMs: number }> {
+  for (;;) {
     const start = performance.now();
     const resp = await fetch(new URL('/api/chat', values.url), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ message: c.question }),
+      body: JSON.stringify({ message: question }),
     });
     const latencyMs = Math.round(performance.now() - start);
+    const retryAfter = Number(resp.headers.get('Retry-After'));
+    if (resp.status !== 429 || !(retryAfter > 0)) return { resp, latencyMs };
+    console.error(`Rate limited, waiting ${retryAfter}s`);
+    await new Promise((resolve) => setTimeout(resolve, retryAfter * 1000));
+  }
+}
+
+async function runLive(cases: EvalCase[]): Promise<EvalObservation[]> {
+  const observations: EvalObservation[] = [];
+  for (const c of cases) {
+    const { resp, latencyMs } = await askLive(c.question);
     if (!resp.ok) throw new Error(`${c.id}: HTTP ${resp.status} ${(await resp.text()).slice(0, 200)}`);
     observations.push(observe(c, (await resp.json()) as ChatResult, latencyMs));
   }

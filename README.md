@@ -133,6 +133,7 @@ flowchart LR
 - **접근 제어:** 프로덕션에서 `ADMIN_API_TOKEN`이 미설정된 경우 모든 관리자 API 요청을 거부(`401`)합니다.
 - **업로드 및 입력 방어:** 클라이언트·서버가 동일한 업로드 정책(`src/lib/file-type.ts`)을 공유하며, 경로 탐색 문자 제거(`sanitizeFilename`), 문서 ID UUID 형식 검증(`isValidDocumentId`), FAQ `ILIKE` 와일드카드 이스케이프, DB 삽입 실패 시 Storage 롤백 정리를 적용했습니다.
 - **DB 접근 제한:** 모든 테이블에 RLS를 켜고 정책은 두지 않아, 공개용 `anon` 키로는 테이블과 RPC에 접근할 수 없습니다. 앱은 서버의 `service_role` 키만 쓰므로 동작은 같습니다.
+- **요청 횟수 제한:** 한 주소에서 `/api/chat`과 `/api/search`는 각각 1분에 30회, `/api/admin/login`은 15분에 10회까지 받고 넘으면 `429`와 `Retry-After`를 돌려줍니다. 주소는 클라이언트가 지어낼 수 없도록 `x-forwarded-for`의 오른쪽(우리 프록시가 붙인 값)에서 읽습니다.
 - **키 격리:** `SUPABASE_SERVICE_ROLE_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY`, `ADMIN_API_TOKEN`은 서버 환경변수로만 사용하며, Gemini OCR 요청도 URL 쿼리가 아닌 `x-goog-api-key` 헤더로 전달합니다.
 
 ## 7. 기술 스택 및 선택 이유
@@ -183,6 +184,7 @@ $env:NEXT_PUBLIC_BASE_PATH="/hfa-portfolio"; npm run build:demo
 - **데모 모드와 실제 서비스 분리:** 정적 데모는 외부 API 없이 체험할 수 있도록 브라우저 내 합성 데이터로 동작하며, 모든 답변과 상단 배너에 실제 LLM 추론이 아님을 명시합니다. 실제 DB 연결 시 문서 업로드 후 RAG 검색·채팅이 동작합니다.
 - **인용 정확도는 모델에 의존:** 번호 체계는 코드로 보장하지만, 모델이 문장에 올바른 `[n]`을 붙이는지는 프롬프트 지시에 의존합니다. 존재하지 않는 번호는 링크로 바꾸지 않습니다.
 - **동기식 인제스천:** 문서 업로드/재처리 시 서버 요청 내에서 파싱·임베딩·색인을 완료합니다. 대용량 문서 다건 동시 처리 시에는 별도 작업 큐(Queue/Worker) 분리가 필요합니다.
+- **요청 제한은 프로세스별로 집계:** 서버를 여러 대로 늘리면 대수만큼 한도가 늘어나고, 같은 공유기를 쓰는 사람들은 한도를 나눠 씁니다. 프록시 없이 직접 노출하면 주소를 위조할 수 있습니다. 규모가 커지면 Redis 같은 공용 저장소로 옮겨야 합니다.
 - **공개 검색 엔드포인트 특성:** `/api/chat`과 `/api/search`는 비인증 사용자에게 매칭된 문서 발췌문을 반환하고, `trace`는 탈락한 후보의 문서명·점수도 포함합니다. 공개 환경에서는 공개 가능한 문서만 색인하거나 `RAG_TRACE_ENABLED=false`로 trace를 끄세요.
 
 ## 10. 로컬 실행 및 설치
@@ -206,6 +208,7 @@ npm run dev
 | `ADMIN_API_TOKEN` | 필수 | 관리자 로그인 토큰 |
 | `GROQ_CHAT_MODEL` | 선택 | 기본 모델 오버라이드 |
 | `GEMINI_API_KEY` / `GEMINI_OCR_MODEL` | 선택 | 스캔 PDF OCR 폴백 |
+| `TRUSTED_PROXY_HOPS` | 선택 | 앱 앞에 있는 신뢰하는 프록시 수, 요청 제한의 주소 판별에 사용 (기본 `1`) |
 | `RAG_SIMILARITY_THRESHOLD` | 선택 | 벡터 검색 유사도 하한 (기본 `0.8`) |
 | `RAG_TRACE_ENABLED` | 선택 | `false`이면 `/api/chat` 응답에서 `trace` 생략 (기본 포함) |
 

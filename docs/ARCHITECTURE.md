@@ -15,6 +15,8 @@ Dashboard routes share `src/app/(dashboard)/layout.tsx` (`DashboardShell`, `Side
 ## API Endpoints (`src/app/api/`)
 
 ### Public
+`/api/chat` and `/api/search` allow 30 requests per minute per client, `/api/admin/login` 10 per 15 minutes (`src/lib/server/rate-limit.ts`, in-process). Over the limit: `429` with `Retry-After`.
+
 - `GET /api/health` — DB and env readiness check
 - `POST /api/chat` — question routing → local embedding + Supabase vector search & FAQ keyword search (`src/lib/server/rag.ts`) → Groq grounded answer generation with `[n]` citations
   - Response (default JSON): `{ answer, answerMode, sources[], trace? }`. `trace` is additive (`RetrievalTrace`, `src/lib/trace.ts`); `RAG_TRACE_ENABLED=false` omits it.
