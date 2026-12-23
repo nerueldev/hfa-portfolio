@@ -44,6 +44,15 @@ test('runDemoChat handles greetings, external info refusal, grounded FAQ matches
   assert.equal(miss.sources.length, 0);
 });
 
+test('runDemoChat answers whether a dog is allowed, without unrelated noise rules', () => {
+  resetDemoState();
+  const { answer, sources } = runDemoChat('강아지 키워도 되나요?');
+  assert.match(answer, /^반려동물은 .*키울 수 있습니다/);
+  assert.ok(answer.includes('목줄'));
+  assert.ok(!answer.includes('층간소음'));
+  assert.ok(sources.every((s) => !s.excerpt?.includes('층간소음')));
+});
+
 test('runDemoSearch returns ranked synthetic results for housing keywords', () => {
   resetDemoState();
   const results = runDemoSearch('주차 등록');
