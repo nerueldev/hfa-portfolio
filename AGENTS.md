@@ -24,7 +24,7 @@ Avoid scanning or loading these paths unless the task specifically targets them:
 | **Admin Auth & Session** | `src/app/api/admin/login/route.ts`, `src/lib/server/admin-session.ts`, `src/lib/server/admin-documents.ts` (`isAuthorizedAdminRequest`) | `src/lib/server/admin-session.test.ts` |
 | **Admin API (Upload / CRUD)** | `src/app/api/admin/[...path]/route.ts`, `src/lib/server/admin-documents.ts`, `src/lib/file-type.ts` | `src/lib/file-type.test.ts`, `src/lib/server/admin-documents.test.ts` |
 | **Admin UI** | `src/components/AdminDashboard.tsx`, `src/components/admin/{AdminLoginCard,DocumentUploadPanel,DocumentListSection}.tsx` | — |
-| **Document Ingestion & Parsers** | `src/lib/server/ingestion.ts`, `src/lib/ingestion/parse.ts`, `src/lib/ingestion/{pdf,docx,hwpx,xlsx,pptx,txt,xml,ocr}.ts`, `src/lib/chunking_ext.ts` | `src/lib/ingestion/parsers.test.ts`, `src/lib/ingestion/ocr.test.ts`, `src/lib/chunking_ext.test.ts` |
+| **Document Ingestion & Parsers** | `src/lib/server/ingestion.ts`, `src/lib/server/document-index.ts`, `src/lib/ingestion/parse.ts`, `src/lib/ingestion/{pdf,docx,hwpx,xlsx,pptx,txt,xml,ocr}.ts`, `src/lib/chunking_ext.ts` | `src/lib/server/document-index.test.ts`, `src/lib/ingestion/parsers.test.ts`, `src/lib/ingestion/ocr.test.ts`, `src/lib/chunking_ext.test.ts` |
 | **Embeddings & LLM** | `src/lib/ai/gemini.ts`, `src/lib/ai/local_embedding.ts`, `src/lib/ai/groq.ts` | `src/lib/ai/groq.test.ts` |
 | **Shared Types & File Policy** | `src/lib/types.ts`, `src/lib/file-type.ts`, `src/lib/supabase/server.ts` | `src/lib/file-type.test.ts` |
 | **App Shell & Navigation** | `src/app/(dashboard)/layout.tsx`, `src/components/{DashboardShell,Sidebar,Header,MobileNavigation,navigation}.ts*` | — |

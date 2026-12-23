@@ -50,7 +50,8 @@ async function verifyProcessedDocument(docId: string, includeDocIdOnError: boole
     };
   }
 
-  if (processedDocument.status !== 'READY') {
+  // READY with an error means re-indexing failed and the previous index is still being served.
+  if (processedDocument.status !== 'READY' || processedDocument.error_message) {
     return {
       status: 422,
       body: {
@@ -165,7 +166,7 @@ export async function reprocessAdminDocument(docId: string): Promise<ServiceResu
 
   const { error } = await supabaseAdmin
     .from('documents')
-    .update({ status: 'UPLOADED', error_message: null })
+    .update({ error_message: null })
     .eq('id', docId);
   if (error) return { status: 500, body: { error: error.message } };
 

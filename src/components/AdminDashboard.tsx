@@ -212,7 +212,6 @@ export function AdminDashboard() {
       });
       if (!response.ok) {
         setMessage(action === "delete" ? "삭제에 실패했습니다." : "재처리에 실패했습니다.");
-        return;
       }
       await refreshDocuments();
     } catch {
