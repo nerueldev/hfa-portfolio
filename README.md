@@ -239,7 +239,7 @@ npm run eval
 npm run build
 ```
 
-- **단위 테스트 (`npm test`, 50건):** `scripts/run-tests.mjs`가 `src/**/*.test.ts`를 자동 탐색해 실행합니다. 질문 라우팅, 키워드 추출·FAQ 랭킹·상대 유사도 분할, retrieval trace 번호 매김, 인용 링크 변환, SSE 인코딩/증분 파싱(임의 청크 분할), Groq 스트리밍과 429 폴백, Parent-Child 청킹, 6종 문서 파서, RAG 컨텍스트/출처 포맷, 관리자 세션 서명·위조 거부, 업로드 검증, OCR 헤더 전달, 평가 지표 계산을 검증합니다.
+- **단위 테스트 (`npm test`, 68건):** `scripts/run-tests.mjs`가 `src/**/*.test.ts`를 자동 탐색해 실행합니다. 질문 라우팅, 키워드 추출·FAQ 랭킹·상대 유사도 분할, retrieval trace 번호 매김, 인용 링크 변환, SSE 인코딩/증분 파싱(임의 청크 분할), Groq 스트리밍과 429 폴백, Parent-Child 청킹, 6종 문서 파서, RAG 컨텍스트/출처 포맷, 요청 횟수 제한, 재색인 실패 시 이전 색인 유지, 관리자 세션 서명·위조 거부, 업로드 검증, OCR 헤더 전달, 평가 지표 계산을 검증합니다.
 - **오프라인 평가 (`npm run eval`):** [3. 평가 결과](#3-평가-결과) 참고. CI에서도 매번 실행합니다.
 - **오프라인 프로덕션 빌드:** CI와 동일하게 dummy 환경변수만으로 `npm run build`를 검증합니다.
 - **스크린샷 재현:** `npm run screenshots` 실행 시 Playwright가 mock API(채팅은 SSE)로 실서비스 화면 5장을 재생성하고, `out/`에 정적 데모가 있으면 데모 화면 3장도 함께 촬영합니다(최초 1회 `npx playwright install chromium` 필요).
