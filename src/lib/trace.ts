@@ -5,7 +5,7 @@
  */
 import type { QuestionRoute } from './routing';
 
-export type TraceCandidateStatus = 'used' | 'below_margin' | 'over_limit' | 'below_min_score';
+export type TraceCandidateStatus = 'used' | 'below_margin' | 'over_limit' | 'over_budget' | 'below_min_score';
 
 export type TraceCandidate = {
   id: string;
