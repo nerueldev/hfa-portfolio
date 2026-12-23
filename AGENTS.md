@@ -52,6 +52,7 @@ For `npm run build` in an environment without `.env.local`, inject dummy env var
 
 - **API contracts**: `/api/chat` JSON stays the default; `trace` is additive and SSE is opt-in via `stream: true`. Keep `/api/health`, `/api/chat`, `/api/search`, `/api/admin/login`, and `/api/admin/{overview,documents,upload,documents/:id/reprocess,documents/:id}` request/response shapes backwards-compatible.
 - **Security**: Never expose `SUPABASE_SERVICE_ROLE_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY`, or `ADMIN_API_TOKEN` to the client. Admin sessions must stay HttpOnly cookie-only (never returned in JSON bodies) and use constant-time verification.
+- **Database access**: every table has RLS on with no policies, so only `service_role` can read or write. A migration that adds a table or function must enable RLS and revoke `PUBLIC, anon, authenticated` too.
 - **Upload policy**: Edit `src/lib/file-type.ts` (`ALLOWED_UPLOAD_EXTENSIONS`, `MAX_UPLOAD_BYTES`, `validateUploadFile`) so client and server validation remain synchronized.
 - **Citation order**: context numbering, `sources` and `trace` citations must all stay FAQ-first then chunks, or `[n]` chips point at the wrong card. Build `sources` and `used` statuses only from what `buildRagContext` returns, never from the list passed in.
 - **Retrieval tuning**: run `npm run eval` before and after changing keywords, thresholds or scoring, and update `docs/EVAL.md`.

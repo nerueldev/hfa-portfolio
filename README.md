@@ -132,6 +132,7 @@ flowchart LR
 - **인증 및 세션:** `POST /api/admin/login`은 `ADMIN_API_TOKEN`을 SHA-256 해싱 후 `crypto.timingSafeEqual`로 상수 시간 비교하고, HMAC-SHA256 서명 토큰을 `HttpOnly`·`SameSite=Lax` 쿠키로만 발급합니다(응답 본문에 세션 미노출).
 - **접근 제어:** 프로덕션에서 `ADMIN_API_TOKEN`이 미설정된 경우 모든 관리자 API 요청을 거부(`401`)합니다.
 - **업로드 및 입력 방어:** 클라이언트·서버가 동일한 업로드 정책(`src/lib/file-type.ts`)을 공유하며, 경로 탐색 문자 제거(`sanitizeFilename`), 문서 ID UUID 형식 검증(`isValidDocumentId`), FAQ `ILIKE` 와일드카드 이스케이프, DB 삽입 실패 시 Storage 롤백 정리를 적용했습니다.
+- **DB 접근 제한:** 모든 테이블에 RLS를 켜고 정책은 두지 않아, 공개용 `anon` 키로는 테이블과 RPC에 접근할 수 없습니다. 앱은 서버의 `service_role` 키만 쓰므로 동작은 같습니다.
 - **키 격리:** `SUPABASE_SERVICE_ROLE_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY`, `ADMIN_API_TOKEN`은 서버 환경변수로만 사용하며, Gemini OCR 요청도 URL 쿼리가 아닌 `x-goog-api-key` 헤더로 전달합니다.
 
 ## 7. 기술 스택 및 선택 이유
@@ -216,8 +217,9 @@ npm run dev
 2. `20240901000100_create_rpc_functions.sql` — 벡터 검색 및 청크 관리 RPC
 3. `20240901000200_migrate_to_gemini_embedding.sql` — 임베딩 차원 변경 이력
 4. `20240902000000_improve_vector_search.sql` — 최종 384차원 벡터 및 HNSW 인덱스
+5. `20261223000000_lock_down_public_access.sql` — RLS 활성화, 공개 역할의 테이블·함수 권한 회수
 
-> **주의:** 이미 데이터가 있는 DB에 전체 SQL을 재실행하지 마세요. 차원 변경 마이그레이션에 `TRUNCATE`가 포함되어 있습니다.
+> **주의:** 이미 데이터가 있는 DB에 전체 SQL을 재실행하지 마세요. 차원 변경 마이그레이션에 `TRUNCATE`가 포함되어 있습니다. 이미 운영 중이라면 5번부터 새 파일만 적용하세요.
 
 ## 11. 테스트 및 품질 검증
 
