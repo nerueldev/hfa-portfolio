@@ -2,14 +2,18 @@ import { supabaseAdmin } from '@/lib/supabase/server';
 import { embedBatch } from '@/lib/ai/gemini';
 import { splitParentChunks, splitChildChunks } from '@/lib/chunking_ext';
 import { extractDocumentText } from '@/lib/ingestion/parse';
+import { replaceDocumentIndex } from '@/lib/server/document-index';
 
 export async function processDocumentIngestion(documentId: string): Promise<void> {
-  const setStatus = async (status: string, errorMessage: string | null = null) => {
+  const updateDocument = async (fields: Record<string, unknown>) => {
     await supabaseAdmin
       .from('documents')
-      .update({ status, error_message: errorMessage, updated_at: new Date().toISOString() })
+      .update({ ...fields, updated_at: new Date().toISOString() })
       .eq('id', documentId);
   };
+  // Search only reads READY documents, so one that already has a working index stays READY even if
+  // re-indexing fails. Unknown until the row is read; a failure before that leaves the status alone.
+  let hasWorkingIndex: boolean | undefined;
 
   try {
     const { data: doc, error: docErr } = await supabaseAdmin
@@ -21,6 +25,7 @@ export async function processDocumentIngestion(documentId: string): Promise<void
     if (docErr || !doc) {
       throw new Error(`Document not found: ${docErr?.message ?? documentId}`);
     }
+    hasWorkingIndex = doc.status === 'READY';
 
     const { data: fileBlob, error: storageErr } = await supabaseAdmin
       .storage
@@ -31,7 +36,7 @@ export async function processDocumentIngestion(documentId: string): Promise<void
       throw new Error(`Failed to download file from storage: ${storageErr?.message ?? 'Empty blob'}`);
     }
 
-    await setStatus('PROCESSING');
+    if (!hasWorkingIndex) await updateDocument({ status: 'PROCESSING', error_message: null });
     const buffer = await fileBlob.arrayBuffer();
     const fileExt = doc.storage_path.split('.').pop()?.toLowerCase() ?? '';
     const { text: extractedText, ocrUsed } = await extractDocumentText(fileExt, buffer);
@@ -44,8 +49,6 @@ export async function processDocumentIngestion(documentId: string): Promise<void
 
     const allEmbeddings = await embedBatch(children.map((c) => c.content));
 
-    await supabaseAdmin.rpc('delete_document_chunks', { doc_id: documentId });
-
     const parentRows = parents.map((p) => ({
       id: p.id,
       document_id: documentId,
@@ -53,10 +56,7 @@ export async function processDocumentIngestion(documentId: string): Promise<void
       content: p.content,
       metadata: { page_number: p.pageNumber, section_title: doc.filename },
     }));
-    const { error: pErr } = await supabaseAdmin.from('parent_chunks').insert(parentRows);
-    if (pErr) throw new Error(`Parent chunk insert error: ${pErr.message}`);
-
-    const chunkPayloads = children.map((c, idx) => ({
+    const chunkRows = children.map((c, idx) => ({
       id: c.id,
       document_id: documentId,
       parent_id: c.parentId,
@@ -65,33 +65,19 @@ export async function processDocumentIngestion(documentId: string): Promise<void
       page_number: c.pageNumber,
       embedding: allEmbeddings[idx],
     }));
+    await replaceDocumentIndex(documentId, parentRows, chunkRows);
 
-    for (let i = 0; i < chunkPayloads.length; i += 50) {
-      const chunkBatch = chunkPayloads.slice(i, i + 50);
-      const { error: upsertErr } = await supabaseAdmin
-        .from('document_chunks')
-        .upsert(chunkBatch, { onConflict: 'id' });
-
-      if (upsertErr) {
-        const { error: rpcErr } = await supabaseAdmin.rpc('upsert_chunks', {
-          doc_id: documentId,
-          chunks: chunkBatch,
-        });
-        if (rpcErr) throw new Error(`Upsert chunks error: ${upsertErr.message} (RPC: ${rpcErr.message})`);
-      }
-    }
-
-    await setStatus('READY');
-    await supabaseAdmin
-      .from('documents')
-      .update({
-        metadata: { ocr_used: ocrUsed, chunk_count: children.length },
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', documentId);
+    await updateDocument({
+      status: 'READY',
+      error_message: null,
+      metadata: { ocr_used: ocrUsed, chunk_count: children.length },
+    });
   } catch (err) {
     const errorMsg = err instanceof Error ? err.message : String(err);
     console.error(`Ingestion error for doc ${documentId}:`, errorMsg);
-    await setStatus('ERROR', errorMsg.slice(0, 1000));
+    await updateDocument({
+      ...(hasWorkingIndex === false && { status: 'ERROR' }),
+      error_message: errorMsg.slice(0, 1000),
+    });
   }
 }

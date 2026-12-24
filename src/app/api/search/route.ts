@@ -1,10 +1,17 @@
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
+import { createRateLimiter, enforceRateLimit } from '@/lib/server/rate-limit';
 import { searchVectorChunks, toSearchResults } from '@/lib/server/rag';
+
+// Each search runs the local embedding model on the server CPU, and this route needs no login.
+const checkRate = createRateLimiter({ limit: 30, windowMs: 60_000 });
 
 const querySchema = z.object({ q: z.string().min(2).max(2000) });
 
 export async function GET(request: Request) {
+  const limited = enforceRateLimit(checkRate, request);
+  if (limited) return limited;
+
   const url = new URL(request.url);
   const parsed = querySchema.safeParse({ q: url.searchParams.get('q') ?? '' });
   if (!parsed.success) {

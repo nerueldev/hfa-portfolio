@@ -19,6 +19,7 @@ const STATUS_LABEL: Record<TraceCandidateStatus, string> = {
   used: "사용",
   below_margin: "마진 미달",
   over_limit: "개수 초과",
+  over_budget: "분량 초과",
   below_min_score: "점수 미달",
 };
 
@@ -135,7 +136,7 @@ export function RetrievalTracePanel({
         <p className="leading-relaxed text-zinc-400 dark:text-zinc-500">
           {trace.mode === "demo"
             ? "데모 모드: 문서 점수는 키워드 적중 수를 0.78~0.94로 정규화한 의사 유사도이며, 실제 서비스는 384차원 e5 임베딩 코사인 유사도를 사용합니다."
-            : "문서 점수는 e5 임베딩 코사인 유사도, FAQ 점수는 키워드 적중 점수(질문 2점·본문 1점)입니다. 상위 3개 청크와 FAQ 2개까지 답변 근거로 사용합니다."}
+            : "문서 점수는 e5 임베딩 코사인 유사도, FAQ 점수는 키워드 적중 점수(질문 2점·본문 1점)입니다. 상위 3개 청크와 FAQ 2개 중 답변 문맥(1,800자)에 실제로 들어간 것만 출처로 표시합니다."}
         </p>
       </div>
     </details>

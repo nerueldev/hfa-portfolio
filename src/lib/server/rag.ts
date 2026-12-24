@@ -68,21 +68,6 @@ export async function searchFaqs(query: string): Promise<FaqMatch[]> {
   return ranked.filter((r) => r.status === 'used').map((r) => r.faq);
 }
 
-/**
- * Number every context item with the same index it gets in `sources` (FAQs first, then chunks),
- * so the model's `[n]` citations map straight onto the source cards in the UI.
- */
-export function buildRagContext(faqMatches: FaqMatch[], vectorMatches: VectorSearchMatch[]): string {
-  const items = [
-    ...faqMatches.map((f) => `자주 묻는 질문(FAQ): ${f.question}\n답변: ${f.answer}`),
-    ...vectorMatches.map((m) => `문서: ${m.document_name ?? '주택관리 문서'}\n${m.parent_content ?? m.content ?? ''}`),
-  ];
-  return items
-    .map((item, idx) => `[${idx + 1}] ${item}`)
-    .join('\n\n---\n\n')
-    .slice(0, 1800);
-}
-
 export function buildRagPrompt(params: {
   context: string;
   historyText: string;

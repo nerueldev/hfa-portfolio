@@ -78,6 +78,8 @@ export function DocumentListSection({
           {documents.map((document) => {
             const failed = document.status === "ERROR";
             const ready = document.status === "READY";
+            // Re-indexing failed, but the previous index still answers searches.
+            const outdated = ready && Boolean(document.error_message);
             const value = STATUS_PROGRESS[document.status] ?? 0;
             return (
               <li key={document.id} className="p-4">
@@ -94,12 +96,14 @@ export function DocumentListSection({
                     className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${
                       failed
                         ? "bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-400"
-                        : ready
-                          ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400"
-                          : "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
+                        : outdated
+                          ? "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400"
+                          : ready
+                            ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400"
+                            : "bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-300"
                     }`}
                   >
-                    {STATUS_LABELS[document.status] ?? document.status}
+                    {outdated ? "재처리 실패 · 이전 내용 사용 중" : STATUS_LABELS[document.status] ?? document.status}
                   </span>
                 </div>
                 {!ready && (
@@ -107,8 +111,14 @@ export function DocumentListSection({
                     <div className={`h-full rounded-full transition-all ${failed ? "bg-red-500" : "bg-primary"}`} style={{ width: `${value}%` }} />
                   </div>
                 )}
-                {failed && document.error_message && (
-                  <p className="mt-3 break-words rounded-lg bg-red-50 px-3 py-2 text-xs text-red-700 dark:bg-red-500/10 dark:text-red-400">
+                {document.error_message && (
+                  <p
+                    className={`mt-3 break-words rounded-lg px-3 py-2 text-xs ${
+                      outdated
+                        ? "bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400"
+                        : "bg-red-50 text-red-700 dark:bg-red-500/10 dark:text-red-400"
+                    }`}
+                  >
                     {document.error_message}
                   </p>
                 )}

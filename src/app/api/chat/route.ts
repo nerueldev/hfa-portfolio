@@ -4,7 +4,6 @@ import { generate, generateStream } from '@/lib/ai/groq';
 import { extractKeywords, partitionByRelevance, RELEVANCE_MARGIN, similarityThreshold } from '@/lib/retrieval';
 import { classifyQuestion, isGreetingOnly } from '@/lib/routing';
 import {
-  buildRagContext,
   buildRagPrompt,
   formatRagSources,
   searchFaqCandidates,
@@ -12,11 +11,16 @@ import {
   type FaqMatch,
   type VectorSearchMatch,
 } from '@/lib/server/rag';
+import { buildRagContext } from '@/lib/server/rag-context';
+import { createRateLimiter, enforceRateLimit } from '@/lib/server/rate-limit';
 import { encodeSseEvent } from '@/lib/sse';
 import { buildRetrievalTrace, type RetrievalTrace, type TraceCandidateStatus } from '@/lib/trace';
 import type { RankedFaq } from '@/lib/retrieval';
 
 const MAX_CONTEXT_CHUNKS = 3;
+
+// Every answer costs an embedding, a vector search and a Groq call, and this route needs no login.
+const checkRate = createRateLimiter({ limit: 30, windowMs: 60_000 });
 
 const bodySchema = z.object({
   message: z.string().trim().min(2).max(2000),
@@ -52,18 +56,21 @@ function chunkCandidates(
   }));
 }
 
-function faqCandidates(ranked: RankedFaq<FaqMatch>[]) {
+function faqCandidates(ranked: RankedFaq<FaqMatch>[], inContext: Set<string>) {
   return ranked.map(({ faq, score, status }) => ({
     id: `faq-${faq.id}`,
     kind: 'faq' as const,
     label: `주택관리 FAQ (${faq.category ?? '일반'})`,
     detail: faq.question,
     score,
-    status,
+    status: status === 'used' && !inContext.has(faq.id) ? ('over_budget' as const) : status,
   }));
 }
 
 export async function POST(request: Request) {
+  const limited = enforceRateLimit(checkRate, request);
+  if (limited) return limited;
+
   let payload: z.infer<typeof bodySchema>;
   try {
     payload = bodySchema.parse(await request.json());
@@ -106,8 +113,11 @@ export async function POST(request: Request) {
   const retrievalMs = Math.round(performance.now() - retrievalStart);
 
   const { kept, dropped, cutoff } = partitionByRelevance(vectorMatches, RELEVANCE_MARGIN);
-  const usedVectorMatches = kept.slice(0, MAX_CONTEXT_CHUNKS);
-  const faqMatches = rankedFaqs.filter((r) => r.status === 'used').map((r) => r.faq);
+  const topChunks = kept.slice(0, MAX_CONTEXT_CHUNKS);
+  // Only what fits the prompt counts as used: sources and trace are both derived from `context`.
+  const context = buildRagContext(rankedFaqs.filter((r) => r.status === 'used').map((r) => r.faq), topChunks);
+  const faqsInContext = new Set(context.faqs.map((f) => f.id));
+  const chunksInContext = new Set(context.chunks.map((c) => c.id));
 
   const traceInput = {
     mode: 'live' as const,
@@ -116,15 +126,15 @@ export async function POST(request: Request) {
     threshold: similarityThreshold(),
     margin: RELEVANCE_MARGIN,
     cutoff,
-    faqs: faqCandidates(rankedFaqs),
+    faqs: faqCandidates(rankedFaqs, faqsInContext),
     chunks: [
-      ...chunkCandidates(usedVectorMatches, 'used'),
+      ...topChunks.flatMap((m) => chunkCandidates([m], chunksInContext.has(m.id) ? 'used' : 'over_budget')),
       ...chunkCandidates(kept.slice(MAX_CONTEXT_CHUNKS), 'over_limit'),
       ...chunkCandidates(dropped, 'below_margin'),
     ],
   };
 
-  if (usedVectorMatches.length === 0 && faqMatches.length === 0) {
+  if (context.faqs.length === 0 && context.chunks.length === 0) {
     return NextResponse.json(withTrace({
       answer: '현재 등록된 주택관리 규약, FAQ 및 관리 문서에서 질문과 일치하는 정보를 찾지 못했습니다. 질문 키워드를 구체적으로 입력해 주시거나 관리사무소에 직접 문의해 주세요.',
       answerMode: 'rag',
@@ -133,9 +143,8 @@ export async function POST(request: Request) {
   }
 
   const historyText = history?.map((h) => `${h.role}: ${h.content}`).join('\n').slice(0, 500) ?? '';
-  const context = buildRagContext(faqMatches, usedVectorMatches);
-  const prompt = buildRagPrompt({ context, historyText, message });
-  const sources = formatRagSources(faqMatches, usedVectorMatches);
+  const prompt = buildRagPrompt({ context: context.text, historyText, message });
+  const sources = formatRagSources(context.faqs, context.chunks);
 
   if (stream) {
     return streamAnswer({ prompt, sources, traceInput, retrievalMs });
